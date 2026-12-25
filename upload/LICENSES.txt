@@ -1,4 +1,5 @@
-Meltemi Drift: original code, graphics, tracks and cars. The songs of the races are made in code by the game itself. The page uses no third-party libraries.
+Meltemi Drift: original code, graphics, tracks and cars. The page uses no third-party libraries.
+The music of the races (music-*.mp3) consists of parts of six tracks by Bassline Botanica, supplied by their owner for this game: Kuklades Vibes, Proud Cretan, In the Acropolis tavern, Balkan Clarineto, Living in the moment, Summer in Miami. It is not part of the maker's work. Where one of these files does not arrive, the game plays short tunes that its own code makes.
 Sound effects generated with ElevenLabs Sound Effects (paid plan) for Meltemi Drift, December 2026. Licensed for use inside the game only. Not available as separate audio files.
 The music of the menu (club-music.mp3) was added by the site and is not part of the maker's work.
 The calls of the gulls were cut from three recordings supplied by the maker of the game.
