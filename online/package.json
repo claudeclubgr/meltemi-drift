@@ -1,0 +1,8 @@
+{
+  "name": "meltemi-drift-online",
+  "private": true,
+  "type": "module",
+  "description": "The server of the online races of Meltemi Drift. No installation of packages: ws (MIT) is inside.",
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.mjs" }
+}
