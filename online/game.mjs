@@ -1159,5 +1159,5 @@ function makeHub(opt) {
   };
 }
 
-export const VERSION = '3.5.0';
+export const VERSION = '3.5.2';
 export { makeHub, roadOf, TRACKS, BEAT, WIRE, BOARD, boardPlay };
