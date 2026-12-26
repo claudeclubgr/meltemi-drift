@@ -152,7 +152,7 @@ blockquote{margin:0;font:500 18px/1.3 "Sofia SC","Arial Narrow",Arial,sans-serif
 
 /* results */
 .veil.after{background:rgba(13,30,48,.42)}.rhead{display:flex;gap:14px;align-items:center}.rhead small{line-height:1.1}.result h2{font-size:46px}.rcol{display:grid;gap:11px;align-content:start}.rcol:empty{display:none}.endrow{display:contents}.endrow>p{grid-column:1/-1;text-align:center}.stickrow{position:sticky;bottom:-18px;background:linear-gradient(rgba(255,246,227,0),var(--cream) 10px);margin:-4px -18px -18px;padding:12px 18px 18px;z-index:1}.bigstars{display:flex;justify-content:center;gap:8px;color:rgba(20,48,74,.17)}.bigstars svg{width:62px;height:62px}.bigstars svg:nth-child(2){transform:translateY(-7px) scale(1.12)}.bigstars .on{color:var(--sun);stroke:#d99a12;stroke-width:1}.bigstars .s0{animation:star .45s .25s both}.bigstars .s1{animation:star2 .45s .5s both}.bigstars .s2{animation:star .45s .75s both}
-.rtab{list-style:none;margin:0;padding:0;display:grid;gap:2px}.rtab li{display:grid;grid-template-columns:1.2em 30px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:3px 10px;border-radius:8px;line-height:1.1}.rtab .me{background:var(--sun)}.rtab b{font:italic 900 23px/1 var(--xc)}.rtab time{font-variant-numeric:tabular-nums;grid-column:-2}.rtab .pt{font-weight:600;display:block}
+.podium{display:flex;align-items:center;justify-content:center;gap:7px;margin:0;font:italic 900 21px/1 var(--xc)}.podium svg{width:22px;height:22px;color:#b57a00}.rtab{list-style:none;margin:0;padding:0;display:grid;gap:2px}.rtab li{display:grid;grid-template-columns:1.2em 30px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:3px 10px;border-radius:8px;line-height:1.1}.rtab .me{background:var(--sun)}.rtab b{font:italic 900 23px/1 var(--xc)}.rtab time{font-variant-numeric:tabular-nums;grid-column:-2}.rtab .pt{font-weight:600;display:block}
 .gains{display:flex;align-items:center;gap:16px;background:rgba(20,48,74,.07);border-radius:10px;padding:9px 13px}.g{display:flex;align-items:center;gap:4px;font:italic 900 22px/1 var(--xc)}.g small{font-size:15px;font-style:normal;font-family:"Sofia SC","Arial Narrow",Arial,sans-serif}.g svg{width:21px;height:21px;color:#c98a10}.lvline{flex:1;display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center}.lvline b{background:var(--sun);border-radius:9px;min-width:26px;text-align:center;font:italic 900 19px/22px var(--xc);padding:0 5px}
 .lvup{display:flex;align-items:center;justify-content:center;gap:10px;font:italic 900 28px/1 var(--xc);color:#b87708}.rec{display:flex;align-items:center;gap:8px;line-height:1.1}.rec canvas{width:26px;height:26px}.hint{display:flex;align-items:center;gap:10px;text-align:left;line-height:1.15;padding:7px 12px;width:100%;background:#ffe7a8}
 .laplist{list-style:none;margin:0;padding:0;columns:2;gap:16px}.laplist li{display:flex;justify-content:space-between;padding:2px 8px;border-radius:6px;break-inside:avoid;font-variant-numeric:tabular-nums}.laplist .on{background:var(--sun)}
@@ -6273,6 +6273,8 @@ const WEEK_STAGE = [{ coins: 250 }, { box: 'kafasi' }, { coins: 500 }, { eyes: 6
 const stagePassed = (j, res) => (j.mode === 'drift' ? res.score >= j.limits[0] : res.place === 1);
 
 /* ---- after a race: everything the player gets. Returns a list the end screen shows. ---- */
+/* Races with others: a prize for the first three players, on top of the coins for the place. Computer drivers take none and hold no place in this count. The second line is for a Marathon, which lasts as long as several races. Coins grow with the power of the car, like all the others. */
+const PODIUM = [[{ box: 'kafasi', eyes: 2 }, { coins: 90, eyes: 1 }, { coins: 60 }], [{ box: 'paneri', eyes: 4 }, { coins: 300, eyes: 2 }, { coins: 200, eyes: 1 }]];
 function reward(j, res) {
   const out = { stars: 0, fresh: 0, prizes: [], coins: 0, xp: 0, level: null, trophies: 0 }, s = save.stat, before = levelOf(save.xp).l, place = res.place || 6, won = res.place === 1 && !res.late;
   // Counters
@@ -6287,7 +6289,8 @@ function reward(j, res) {
     if (add) { save.stars[key] = old | m; out.coins += Math.round(n * 28 * f); out.xp += n * 14; if (bits(old | m) === 3) out.prizes.push(...give({ eyes: 1 })); }
     if (j.mode === 'duel' && m & 1 && !save.boss[REGIONS[j.r].id]) { save.boss[REGIONS[j.r].id] = 1; out.boss = true; out.prizes.push(...give({ car: BOSSES[j.r].car, eyes: 5 })); if (j.r === 7) out.prizes.push(...give({ box: 'amforeas' })); }
   }
-  if (j.kind === 'net') { share *= res.real ? 1.15 + 0.15 * res.beat : 0.8; if (res.real) count('net', 1); count('beat', res.beat); }
+  if (j.kind === 'net') { share *= res.real ? 1.15 + 0.15 * res.beat : 0.8; if (res.real) count('net', 1); count('beat', res.beat);
+    const p = !res.quit && PODIUM[j.mode === 'marathon' ? 1 : 0][res.podium - 1]; if (p) { out.podium = res.podium; out.prizes.push(...give(Object.assign({}, p, p.coins ? { coins: Math.round((p.coins * f) / 5) * 5 } : null))); } }
   let k = 1; if (long) { const way = marathonPay(res, out); k = COURSE.pay; if (way < 1) share = 0.4 * way; }   // as long as three races and a bit, the one of Athens as four and a half
   if (j.kind === 'net' && j.mode === 'marathon') { takeCourse(courseOf(j.track)); k = COURSE.pay * res.way; share *= res.way; const eyes = eggPay(res, out); if (eyes) out.prizes.push(...give({ eyes })); }   // the hidden scenes count here too. The stars are for the clock, and only alone
   if (j.kind === 'quick') share *= [0.6, 0.8, 1][j.level]; if (j.kind === 'trial') share = 0;
@@ -11091,7 +11094,7 @@ function resultSheet(j, res, out, rows, x) {
   if (B) setTimeout(() => { if (live.mode === 'end' && live.j === j) Voice.say(res.place === 1 ? B.lose : B.win, 5); }, 2400);   // after the jingle
   const left = [stars, B ? h('blockquote', '«' + tx(res.place === 1 ? B.lose : B.win) + '»') : null, j.kind === 'career' ? goalList(j, out.stars) : null, x.trial || null].filter(Boolean), right = [
     x.rec ? h('p.rec', svg('clock'), h('span', _('Νέο ρεκόρ γύρου: ', 'New lap record: '), h('b', clock(x.rec.lap))), x.rec.wre ? [wreathPic(x.rec.wre, 44), h('span.money', svg('eye'), '+' + x.rec.eyes)] : null) : null, out.xp ? gains : null,
-    out.level ? h('div.lvup', h('b', _(`Επίπεδο ${out.level}!`, `Level ${out.level}!`))) : null, out.division > 0 ? h('div.lvup', shield(divisionOf(save.league.t), 44), h('b', _(`${tx(DIVISIONS[divisionOf(save.league.t)].name)} κατηγορία!`, `${tx(DIVISIONS[divisionOf(save.league.t)].name)} division!`))) : null, out.prizes.length ? prizeRow(out.prizes) : null,
+    out.level ? h('div.lvup', h('b', _(`Επίπεδο ${out.level}!`, `Level ${out.level}!`))) : null, out.division > 0 ? h('div.lvup', shield(divisionOf(save.league.t), 44), h('b', _(`${tx(DIVISIONS[divisionOf(save.league.t)].name)} κατηγορία!`, `${tx(DIVISIONS[divisionOf(save.league.t)].name)} division!`))) : null, out.podium ? h('p.podium', svg('cup'), [_('Έπαθλο 1ου παίκτη', 'First player’s prize'), _('Έπαθλο 2ου παίκτη', 'Second player’s prize'), _('Έπαθλο 3ου παίκτη', 'Third player’s prize')][out.podium - 1]) : null, out.prizes.length ? prizeRow(out.prizes) : null,
     weak ? h('button.hint', { onclick: () => { Sound.click(); x.leave(); goTab('garage'); } }, svg('tool'), h('span', _(`Οι άλλοι έχουν δύναμη ${Math.round(j.power)}, εσύ ${jobPower(j)}. Δες το γκαράζ.`, `The others have power ${Math.round(j.power)}, you have ${jobPower(j)}. Visit the garage.`))) : null];
   // Two columns where there is room: the goals beside the table, or the table beside the prizes
   if (table) (left.length ? right : left).unshift(table);
@@ -11266,7 +11269,7 @@ function netShout(m) {
 /* ---- the race ---- */
 function netRaceOn(m) {
   const d = m.d, s = d.seats[m.seat]; nameCars(); OL.watch = null; OL.bar = ''; OL.shouts.clear(); if (NET.R.mar) March.join(NET.R);
-  startJob({ kind: 'net', mode: d.mode, track: d.track, laps: d.laps, rev: d.rev, night: d.night, rain: d.rain, wind: d.wind, dark: !!(d.night || (!courseOf(d.track) && THEMES_DARK[trackBy(d.track).theme])), power: myPower(), boss: -1, goals: [], seed: d.seed, loan: { id: s.car, power: s.power }, d });
+  startJob({ kind: 'net', mode: d.mode, track: d.track, laps: d.laps, rev: d.rev, night: d.night, rain: d.rain, wind: d.wind, dark: !!(d.night || (!courseOf(d.track) && THEMES_DARK[trackBy(d.track).theme])), power: myPower(), boss: -1, goals: [], seed: d.seed, loan: { id: s.car, power: s.power }, met: d.seats.filter((q) => !q.bot && q.id !== NET.id).length, d });   // met: how many other players there were, even if they leave later
   if (NET.raceTime() > 0.4) { live.mode = 'race'; live.R.going = true; world.lamps = 'go'; $('count').textContent = ''; } if (NET.take) toWheel();
 }
 /* The own car is still driven by the computer: three beats, then it is the player's. The buttons are there from the start, so that the thumbs find them. */
@@ -11299,6 +11302,7 @@ function netEnd(m) {
   const early = !me.done && !me.out; if (early) { me.done = R.t; $('pad').hidden = true; say(_('Τέλος χρόνου', 'Time is up'), true, 1.4); Sound.sad(); } closeAll();
   setTimeout(() => {
     if (live.R !== R || live.mode === 'menu' || live.mode === 'end') return; const own = m.rows[at], people = m.rows.filter((r) => !r.s.bot && r.i !== NET.seat), res = resultOf(R, j); res.place = at + 1; res.time = own.t || m.t; res.late = false; res.way = own.t ? 1 : clamp(own.prog / goalOf(R), 0, 1); res.real = people.length; res.beat = m.rows.slice(at + 1).filter((r) => !r.s.bot).length;
+    res.podium = (people.length || j.met) && (own.t || j.mode === 'elim') ? m.rows.slice(0, at).filter((r) => !r.s.bot).length + 1 : 0;   // the place among the players. Whoever did not get home has none
     const rows = m.rows.map((r) => ({ me: r.i === NET.seat, face: seatFace(r.s), name: r.s.bot ? [seatName(r.s), pcTag()] : seatName(r.s), text: j.mode === 'elim' ? (r.out ? clock(r.out) : '') : r.t ? clock(r.t) : '–' })); for (const r of rows) if (r.me) r.name = netName() || _('Εσύ', 'You');
     live.mode = 'end'; $('hud').hidden = $('netbar').hidden = true; $('say').className = ''; $('count').textContent = ''; document.body.classList.remove('racing'); const out = reward(j, res), open = NET.room && NET.room.open;
     if (m.res && NET.room && !NET.room.res) { toRoom(); return; }   // the host was quicker than the results
