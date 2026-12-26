@@ -8,7 +8,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from './ws/wrapper.mjs';
-import { makeHub, roadOf, TRACKS, BEAT, VERSION } from './game.mjs';
+import { makeHub, roadOf, netRoad, MARATHONS, TRACKS, BEAT, VERSION } from './game.mjs';
 
 const args = {}; for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i].replace(/^--/, '')] = process.argv[i + 1] || '';
 const port = +(args.port || process.env.PORT || 8321), host = args.host || process.env.HOST || '127.0.0.1', here = dirname(fileURLToPath(import.meta.url));
@@ -18,6 +18,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a), random = () =
 
 /* Everybody drives on the same roads: made once, before the first player comes */
 for (const t of TRACKS) for (const rev of [false, true]) roadOf(t.id, rev);
+for (const id in MARATHONS) netRoad(id);
 const hub = makeHub({ version: VERSION, now: () => performance.now(), random, fault: (e) => log('fault', e && e.stack) });
 
 /* ---- pages, only with --static ---- */
