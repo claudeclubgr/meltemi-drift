@@ -1285,13 +1285,13 @@ function boardRun(T) {
   R.run = run; R.step = () => { if (!R.going) return; const steer = I.steer, gas = I.gas, brake = I.brake, hand = I.hand, nitro = I.nitro; run.step(run.hands()); I.steer = steer; I.gas = gas; I.brake = brake; I.hand = hand; I.nitro = nitro; };
   return run;
 }
-/* The server's side: the laps, in steps, of a run of n steps. Null for a list that no game wrote. */
-function boardPlay(track, rev, n, text) {
+/* The server's side: the laps, in steps, of a run of n steps. Null for a list that no game wrote. see(run): looks on after every step, for the page that wants the way of a lap; true ends it there. */
+function boardPlay(track, rev, n, text, see) {
   if (!TRACKS.some((t) => t.id === track) || !Number.isInteger(n) || n < 1 || n > BOARD.steps || typeof text !== 'string') return null;
   const run = boardRun(roadOf(track, !!rev)), at = (i) => BOARD_ABC.indexOf(text[i]); run.R.going = true; let i = 0, next = 0;
   const wait = () => { while (text[i] === '_') { next += 63; i++; } if (i >= text.length) { next = Infinity; return true; } const d = at(i), a = at(i + 1), b = at(i + 2); if (d < 0 || i + 2 >= text.length || a < 0 || b < 0 || a * 64 + b > 4063) return false; next += d; i++; return true; };
   if (!wait() || next !== 0) return null;
-  while (run.n < n) { let k = run.was; if (run.n % 2 === 0 && run.n / 2 === next) { k = at(i) * 64 + at(i + 1); i += 2; if (!wait()) return null; } run.step(k); run.R.me.ev.length = 0; }
+  while (run.n < n) { let k = run.was; if (run.n % 2 === 0 && run.n / 2 === next) { k = at(i) * 64 + at(i + 1); i += 2; if (!wait()) return null; } run.step(k); run.R.me.ev.length = 0; if (see && see(run)) return run.laps; }
   return next === Infinity || next * 2 >= n ? run.laps : null;
 }
 
@@ -2472,5 +2472,5 @@ function makeHub(opt) {
   };
 }
 
-export const VERSION = '4.1.0';
+export const VERSION = '4.2.0';
 export { makeHub, roadOf, netRoad, MARATHONS, TRACKS, BEAT, WIRE, BOARD, boardPlay };

@@ -1602,13 +1602,13 @@ function boardRun(T) {
   R.run = run; R.step = () => { if (!R.going) return; const steer = I.steer, gas = I.gas, brake = I.brake, hand = I.hand, nitro = I.nitro; run.step(run.hands()); I.steer = steer; I.gas = gas; I.brake = brake; I.hand = hand; I.nitro = nitro; };
   return run;
 }
-/* The server's side: the laps, in steps, of a run of n steps. Null for a list that no game wrote. */
-function boardPlay(track, rev, n, text) {
+/* The server's side: the laps, in steps, of a run of n steps. Null for a list that no game wrote. see(run): looks on after every step, for the page that wants the way of a lap; true ends it there. */
+function boardPlay(track, rev, n, text, see) {
   if (!TRACKS.some((t) => t.id === track) || !Number.isInteger(n) || n < 1 || n > BOARD.steps || typeof text !== 'string') return null;
   const run = boardRun(roadOf(track, !!rev)), at = (i) => BOARD_ABC.indexOf(text[i]); run.R.going = true; let i = 0, next = 0;
   const wait = () => { while (text[i] === '_') { next += 63; i++; } if (i >= text.length) { next = Infinity; return true; } const d = at(i), a = at(i + 1), b = at(i + 2); if (d < 0 || i + 2 >= text.length || a < 0 || b < 0 || a * 64 + b > 4063) return false; next += d; i++; return true; };
   if (!wait() || next !== 0) return null;
-  while (run.n < n) { let k = run.was; if (run.n % 2 === 0 && run.n / 2 === next) { k = at(i) * 64 + at(i + 1); i += 2; if (!wait()) return null; } run.step(k); run.R.me.ev.length = 0; }
+  while (run.n < n) { let k = run.was; if (run.n % 2 === 0 && run.n / 2 === next) { k = at(i) * 64 + at(i + 1); i += 2; if (!wait()) return null; } run.step(k); run.R.me.ev.length = 0; if (see && see(run)) return run.laps; }
   return next === Infinity || next * 2 >= n ? run.laps : null;
 }
 
@@ -6124,8 +6124,14 @@ const store = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assi
 /* Best laps as ghosts: ten positions a second, packed as whole numbers */
 let ghosts = null;
 const ghostBook = () => { if (!ghosts) { try { ghosts = JSON.parse(localStorage.getItem(GHOSTS)) || {}; } catch (e) { ghosts = {}; } } return ghosts; };
-function keepGhost(id, path) { const out = []; let a = 0, b = 0; for (const p of path) { const x = Math.round(p[0]), y = Math.round(p[1]); out.push(x - a, y - b, Math.round(p[2] * 100)); a = x; b = y; } ghostBook()[id] = out; try { localStorage.setItem(GHOSTS, JSON.stringify(ghosts)); } catch (e) { /* full: play without it */ } }
-function getGhost(id) { const q = ghostBook()[id]; if (!q) return null; const out = []; let x = 0, y = 0; for (let i = 0; i + 2 < q.length; i += 3) { x += q[i]; y += q[i + 1]; out.push([x, y, q[i + 2] / 100]); } return out; }
+const packPath = (path) => { const out = []; let a = 0, b = 0; for (const p of path) { const x = Math.round(p[0]), y = Math.round(p[1]); out.push(x - a, y - b, Math.round(p[2] * 100)); a = x; b = y; } return out; };
+const openPath = (q) => { const out = []; let x = 0, y = 0; for (let i = 0; i + 2 < q.length; i += 3) { x += q[i]; y += q[i + 1]; out.push([x, y, q[i + 2] / 100]); } return out; };
+function noteGhost(id, what) { ghostBook()[id] = what; try { localStorage.setItem(GHOSTS, JSON.stringify(ghosts)); } catch (e) { /* full: play without it */ } }
+const keepGhost = (id, path) => noteGhost(id, packPath(path));
+function getGhost(id) { const q = ghostBook()[id]; return q ? openPath(q) : null; }
+/* The same for the Leaderboards, one for each way round. The car is the same for everybody and the roads belong to BOARD.v, so a lap of another v is no ghost any more */
+const keepBoardGhost = (key, steps, path) => noteGhost('board:' + key, { v: BOARD.v, steps, path: packPath(path) });
+function getBoardGhost(key) { const q = ghostBook()['board:' + key]; return q && q.v === BOARD.v && q.steps > 0 && Array.isArray(q.path) ? { steps: q.steps, path: openPath(q.path) } : null; }
 
 const _ = (el, en) => (save.lang === 'en' ? en : el), tx = (p) => (save.lang === 'en' ? p[1] : p[0]);
 const between = (R, a, b) => a + Math.floor(R() * (b - a + 1));
@@ -10963,13 +10969,55 @@ function trialSetup(id, board) {
 }
 /* ---- the Leaderboards of the Claude Club ----
    Inside the Club its page keeps one board for each track (club-save): window.clubBoard = {mine, want, lap(run), on(news), off()}. want: the track somebody asked for on the Club's page, {track, rev}. mine: {track or track-: {steps, place}}, a lap in steps of 1/120.
-   The event clubboard on the window brings the answer to a lap ({k: 'place'}) and says when a track was asked for ({k: 'want'}). Outside the Club there is none of it. How a run is written down and checked: boardRun, above the cars. */
-const boardJob = (track, rev) => ({ kind: 'trial', mode: 'trial', board: true, loan: { id: BOARD.car, power: BOARD.power }, track, rev: !!rev, laps: 999, power: 0, skill: 1, boss: -1, goals: [], ghost: 'no' }), boardKey = (j) => j.track + (j.rev ? '-' : ''), boardMine = (j) => (window.clubBoard && window.clubBoard.mine[boardKey(j)]) || null;
+   ghost(track, rev, who): asks for the run behind a time, who: 'top' or 'mine'. A Club that does not have it yet leaves it out, and the game then offers no Top Player.
+   The event clubboard on the window brings the answer to a lap ({k: 'place'}), says when a track was asked for ({k: 'want'}), and brings a run ({k: 'ghost', key, who, run: {v, steps, n, hands, name} or null}). Outside the Club there is none of it. How a run is written down and checked: boardRun, above the cars. */
+let boardWay = 'best';   // whose ghost: best (the own one), top, no
+const boardJob = (track, rev) => ({ kind: 'trial', mode: 'trial', board: true, loan: { id: BOARD.car, power: BOARD.power }, track, rev: !!rev, laps: 999, power: 0, skill: 1, boss: -1, goals: [], ghost: boardWay }), boardKey = (j) => j.track + (j.rev ? '-' : ''), boardMine = (j) => (window.clubBoard && window.clubBoard.mine[boardKey(j)]) || null;
 function boardSetup(box, id, pick, which, draw) {
-  const j = boardJob(id, pick.rev), m = boardMine(j), inside = !!window.clubMember && window.clubMember.in;
-  fill(box, h('small.over', 'Leaderboards'), h('div.evhead', h('div', h('h2', trackName(id)), h('p', _('Ο καλύτερός σου: ', 'Your best: '), h('b', m ? `${clock(m.steps / 120)}, ${boardPlace(m.place)}` : clock(Infinity)))), filmBtn(j, 106, 72)), which,
+  if (boardWay === 'top' && !boardAsks()) boardWay = 'best'; const j = boardJob(id, pick.rev), m = boardMine(j), inside = !!window.clubMember && window.clubMember.in;
+  boardDraw = () => { if (box.isConnected && pick.board) draw(); }; boardFetch(j); fill(box, h('small.over', 'Leaderboards'), h('div.evhead', h('div', h('h2', trackName(id)), h('p', _('Ο καλύτερός σου: ', 'Your best: '), h('b', m ? `${clock(m.steps / 120)}, ${boardPlace(m.place)}` : clock(Infinity)))), filmBtn(j, 106, 72)), which,
     h('p', _('Όλοι τρέχουν με το ίδιο αμάξι. Ο καλύτερος γύρος σου μπαίνει μόνος του στα Leaderboards του Claude Club.', 'Everybody drives the same car. Your best lap goes on the Leaderboards of the Claude Club by itself.')), inside ? null : boardSignIn(),
+    h('h3', _('Με ποιο φάντασμα;', 'Which ghost?')), seg([['best', _('Δικό σου', 'Yours')], boardAsks() ? ['top', 'Top Player'] : null, ['no', _('Κανένα', 'None')]].filter(Boolean), j.ghost, (g) => { boardWay = g; draw(); }), h('p.fine', { role: 'status' }, boardGhostLine(j)),
     toggle(_('Ανάποδη φορά', 'Reversed'), pick.rev, (v) => { pick.rev = v; draw(); }), powerLine(j), main(_('Πάμε', 'Go'), () => go(j)));
+}
+/* ---- whose lap drives along: the own best one or that of the Top Player ----
+   The own one is written down here while it is driven. A lap from another device, and the one of the Top Player, comes from the Club as what the hands did, and the game drives it again to see its way: what does not give the time it claims is no ghost. */
+const boardAsks = () => !!window.clubBoard && typeof window.clubBoard.ghost === 'function', boardGot = new Map(), BOARD_WAIT = 8000, BOARD_FRESH = 60000; let boardDraw = () => {};   // boardGot: track and who: {at, wait, lap: {steps, path, name} or null}
+/* Follows a run and gives the way of every lap that ends: ten positions a second, counted in steps. The last one lies behind the line, where the car would have been */
+function boardTape(run) {
+  const at = () => [run.R.me.x, run.R.me.y, run.R.me.a]; let path = [at()], n = 0;
+  return () => {
+    const d = run.n - run.from; if (d) { n = d; if (d % 12 === 0) path.push(at()); return null; }
+    const e = at(), a = path[path.length - 1], k = 12 / (n + 1 - (path.length - 1) * 12), whole = path; whole.push([lerp(a[0], e[0], k), lerp(a[1], e[1], k), a[2] + wrapA(e[2] - a[2]) * k]); path = [e]; return whole;
+  };
+}
+function boardReplay(j, run) {
+  if (!run || run.v !== BOARD.v || !Number.isInteger(run.steps) || run.steps < 1) return null; let tape = null, path = null;
+  boardPlay(j.track, j.rev, run.n, run.hands, (r) => { tape = tape || boardTape(r); const p = tape(); if (p && r.laps[r.laps.length - 1] === run.steps) path = p; return !!path; });
+  return path ? { steps: run.steps, path, name: typeof run.name === 'string' ? run.name.trim().slice(0, 40) : '' } : null;
+}
+/* The lap to race against, or null */
+function boardGhost(j) { const got = (who) => (boardGot.get(boardKey(j) + who) || {}).lap || null; if (j.ghost === 'top') return got('top'); if (j.ghost !== 'best') return null; const a = getBoardGhost(boardKey(j)), b = got('mine'); return a && (!b || a.steps <= b.steps) ? a : b; }
+/* Asks the Club for what is missing, not again within a minute */
+function boardFetch(j) {
+  if (!boardAsks() || j.ghost === 'no') return; const key = boardKey(j), who = j.ghost === 'top' ? 'top' : 'mine', m = boardMine(j), own = getBoardGhost(key); if (who === 'mine' && (!m || (own && own.steps <= m.steps))) return;
+  const was = boardGot.get(key + who), now = performance.now(); if (was && now - was.at < BOARD_FRESH) return; const q = { at: now, wait: true, lap: was ? was.lap : null }; boardGot.set(key + who, q);
+  setTimeout(() => { if (q.wait) { q.wait = false; q.at = -BOARD_FRESH; if (boardGot.get(key + who) === q) boardDraw(); } }, BOARD_WAIT); window.clubBoard.ghost(j.track, j.rev, who);
+}
+function boardGhostLine(j) {
+  if (j.ghost === 'no') return _('Τρέχεις μόνος σου στην πίστα.', 'You are alone on the track.'); const g = boardGhost(j), top = j.ghost === 'top', q = boardGot.get(boardKey(j) + (top ? 'top' : 'mine')), m = boardMine(j);
+  if (g) return top ? `${m && m.place === 1 ? _('Εσύ', 'You') : g.name || 'Top Player'}, ${clock(g.steps / 120)}` : `${_('Ο γύρος σου', 'Your lap')}, ${clock(g.steps / 120)}`;
+  if (q && q.wait) return _('Έρχεται ο γύρος...', 'The lap is on its way...'); return top ? _('Δεν υπάρχει ακόμα γύρος του Top Player για αυτή την πίστα.', 'There is no lap of the Top Player for this track yet.') : m ? _('Εμφανίζεται από τον επόμενο γύρο σου.', 'It appears after your next lap.') : _('Εμφανίζεται μόλις κάνεις τον πρώτο σου γύρο.', 'It appears as soon as you finish your first lap.');
+}
+/* Puts the ghost on the road, or a better one in its place */
+function boardShow(R, j) {
+  const g = boardGhost(j); if (!g) return; const top = j.ghost === 'top', q = R.ghosts[0]; if (q) { q.path = g.path; return; }
+  R.ghosts.push({ path: g.path, spec: specAt(carBy(BOARD.car), BOARD.power, top ? { col: WREATH_COL[3], trim: '#fffaf0' } : {}), col: top ? WREATH_COL[3] : '#fffaf0' });
+}
+function boardStart(R, j) { const run = R.run, plain = run.step, tape = boardTape(run); run.step = (hands) => { plain(hands); run.path = tape() || run.path; }; boardFetch(j); boardShow(R, j); }
+/* A lap that counts: the ghost is the better one of the two from now on. Who beats the Top Player races against that lap */
+function boardKeep(j, steps, path) {
+  const key = boardKey(j), own = getBoardGhost(key), top = boardGot.get(key + 'top'); if (!own || steps < own.steps) keepBoardGhost(key, steps, path); if (top && top.lap && steps < top.lap.steps) top.lap = { steps, path, name: clubName() }; boardShow(live.R, j);
 }
 const boardPlace = (n) => _(`${n}η θέση`, `No. ${n}`), boardSignIn = () => h('p.fine', _('Για να μπει ο χρόνος σου, συνδέσου στο Claude Club. ', 'Sign in to the Claude Club to get your time on the board. '), h('button.link', { onclick: () => window.clubMember && window.clubMember.signIn() }, _('Σύνδεση', 'Sign in')));
 /* What the Club's page shows while somebody runs: the track, how far the lap is, the last lap. still: the game is paused */
@@ -10979,6 +11027,7 @@ const boardOff = () => { if (window.clubBoard) window.clubBoard.off(); };
 function boardLap(n) {
   const r = live.R.run, j = live.j, C = window.clubBoard, lap = r.laps[n - 1], m = boardMine(j), t = clock(lap / 120); boardNews();
   if (r.n > BOARD.steps) { say(_('Ο γύρος δεν μετράει πια. Πάτα Τέλος και Ξανά.', 'This lap no longer counts. Press Finish and Again.'), false, 3); return; }
+  if (r.path) boardKeep(j, lap, r.path);
   if (lap > Math.min(...r.laps) || r.laps.indexOf(lap) < n - 1 || (m && lap >= m.steps)) { say(t, false, 1.8); return; }
   say(`${_('Καλύτερος', 'Best')} ${t}`, true, 2); Sound.good(3); if (C) C.lap({ v: BOARD.v, track: j.track, rev: j.rev, steps: lap, n: r.n, hands: r.text });
 }
@@ -10987,7 +11036,11 @@ function boardNote(j) { const m = boardMine(j), p = !window.clubMember || !windo
 /* «Τρέξε εδώ» on the Club's page: the track opens at once from the menu and from a time trial, which ends there with what it earned; a race goes on first */
 function boardWant() { const C = window.clubBoard, w = C && C.want; if (!w || live.mode !== 'menu' || !TRACKS.some((t) => t.id === w.track)) return; if (NET.room) { toast(_('Είσαι σε δωμάτιο με άλλους. Η πίστα ανοίγει μόλις βγεις.', 'You are in a room with others. The track opens as soon as you leave it.')); return; } C.want = null; closeAll(); trialSetup(w.track, w); }
 window.addEventListener('clubboard', (e) => {
-  const d = e.detail || {}, j = live.j; if (d.k === 'want') { if (j && j.kind === 'trial' && live.mode !== 'show') { if (live.mode !== 'end') endTrial(); if (live.mode !== 'menu') leaveRace(); } else if (live.mode !== 'menu') toast(_('Η πίστα ανοίγει μόλις τελειώσεις εδώ.', 'The track opens as soon as you finish here.')); boardWant(); return; } if (!j || !j.board) return; if (d.k === 'old') { say(_('Βγήκε νέα έκδοση. Άνοιξε ξανά το παιχνίδι για να μετράει ο χρόνος σου.', 'A new version is out. Open the game again for your time to count.'), false, 4); return; }
+  const d = e.detail || {}, j = live.j; if (d.k === 'want') { if (j && j.kind === 'trial' && live.mode !== 'show') { if (live.mode !== 'end') endTrial(); if (live.mode !== 'menu') leaveRace(); } else if (live.mode !== 'menu') toast(_('Η πίστα ανοίγει μόλις τελειώσεις εδώ.', 'The track opens as soon as you finish here.')); boardWant(); return; } if (d.k === 'ghost') {
+    const q = boardGot.get(d.key + d.who), t = TRACKS.find((t) => d.key === t.id || d.key === t.id + '-'); if (!q || !t) return; const lap = boardReplay({ track: t.id, rev: d.key !== t.id }, d.run); q.wait = false; if (lap || !d.run) q.lap = lap;
+    if (live.mode === 'menu') boardDraw(); else if (j && j.board && boardKey(j) === d.key && live.R.run) boardShow(live.R, j); return;
+  }
+  if (!j || !j.board) return; if (d.k === 'old') { say(_('Βγήκε νέα έκδοση. Άνοιξε ξανά το παιχνίδι για να μετράει ο χρόνος σου.', 'A new version is out. Open the game again for your time to count.'), false, 4); return; }
   if (d.k !== 'place' || d.key !== boardKey(j)) return; if (live.mode === 'race' && d.better) say(`Leaderboards: ${boardPlace(d.place)}`, true, 2.4); if (live.mode === 'end' && live.note && live.note.isConnected) live.note.replaceWith(boardNote(j));
 });
 const toggle = (label, on, fn) => h('button.toggle', { role: 'switch', 'aria-checked': on ? 'true' : 'false', onclick: () => { Sound.click(); fn(!on); } }, h('span', label), h('i'));
@@ -12214,7 +12267,7 @@ function marathonNote(R, res) {
 }
 
 /* ---------- main: the flow of a race, input, what is shown while driving ---------- */
-const VERSION = '4.1.0';
+const VERSION = '4.2.0';
 const touch = matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches);
 document.body.classList.toggle('touch', touch); readSave();
 /* The picture of the race: real 3D (view3.js), or the simple one from above (view.js) where the device cannot do it, does it too slowly, or the player wants that */
@@ -12269,7 +12322,7 @@ $('fresh').onclick = () => location.reload();
 /* ---- a race from start to finish ---- */
 function startJob(j) {
   learnPace(); closeAll(); marathonClear(); live.oldSplit = j.kind === 'marathon' && takeCourse(j.course) && mine().best && mine().split.length === LEGS.length - 1 ? [...mine().split, mine().best] : []; letGo($('app')); live.salt = (live.salt * 7 + Math.floor(Math.random() * 1000) + 1) % 100000; const R = j.kind === 'net' ? NET.R : raceOf(j, live.salt); dress(R); live.R = R; live.j = j; Sound.ready(R); Sound.ignite(R); live.mode = 'count'; live.wait = 3.6; live.tick = 4; live.hold = 0; live.end = 0; live.rec = null; live.laps = []; live.best = null; live.early = 9;
-  if (j.kind === 'trial' && j.ghost !== 'no') { const w = +j.ghost, path = w ? masterGhost(j.track, w) : getGhost(j.track); if (path) R.ghosts.push({ path, spec: w ? specAt(CARS[0], 200, { col: WREATH_COL[w], trim: '#fffaf0' }) : mySpec(), col: w ? WREATH_COL[w] : '#fffaf0' }); }
+  if (j.board) boardStart(R, j); else if (j.kind === 'trial' && j.ghost !== 'no') { const w = +j.ghost, path = w ? masterGhost(j.track, w) : getGhost(j.track); if (path) R.ghosts.push({ path, spec: w ? specAt(CARS[0], 200, { col: WREATH_COL[w], trim: '#fffaf0' }) : mySpec(), col: w ? WREATH_COL[w] : '#fffaf0' }); }
   useWorld(landOf(R)); world.lamps = 0; aim(); live.tip = 0; view.follow(R.me, 0, true, R.T); view.parts.length = 0;
   $('app').hidden = $('netbar').hidden = true; $('hud').hidden = false; fill($('bPause'), svg(j.kind === 'net' ? 'menu' : 'pause')); fill($('bCam'), svg('camera')); $('pad').hidden = !touch; $('say').className = ''; $('count').textContent = ''; document.body.classList.add('racing'); releaseAll(); mapBase = null; buildHud(); hud(true); applySettings(); keepBack();
   Music.begin(R.T.def.theme, tuneOf(R)); if (touch && canFull() && !document.fullscreenElement && save.seen.full && window.top === window) goFull(); $('view').focus({ preventScroll: true }); coach();
