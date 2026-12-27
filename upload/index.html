@@ -4772,7 +4772,8 @@ class View3 {
     // Shadows
     if (G.sh) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowF); gl.viewport(0, 0, this.shadowN, this.shadowN); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3); K.depth.use({ uVP: this.sunVP });
-      for (const c of L.cells) if (this.shades(c.box)) c.draw(1); this.place(ROWS1); for (const k in this.herd) this.herd[k].draw(); for (const c of this.show) if (c.alpha > 0.6 || c.dim) { this.place(c.m); c.M.draw(); } this.place(ROWS1); gl.disable(gl.POLYGON_OFFSET_FILL);
+      // First of all: the last thing drawn in the picture before was perhaps a see-through car, and its place still holds
+      this.place(ROWS1); for (const c of L.cells) if (this.shades(c.box)) c.draw(1); for (const k in this.herd) this.herd[k].draw(); for (const c of this.show) if (c.alpha > 0.6 || c.dim) { this.place(c.m); c.M.draw(); } this.place(ROWS1); gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     if (lit) this.lampPic(R, L, lit);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.W, this.H); gl.clearColor(M.fog[0], M.fog[1], M.fog[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.colorMask(true, true, true, false);   // the picture stays opaque
@@ -12267,7 +12268,7 @@ function marathonNote(R, res) {
 }
 
 /* ---------- main: the flow of a race, input, what is shown while driving ---------- */
-const VERSION = '4.2.0';
+const VERSION = '4.2.1';
 const touch = matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches);
 document.body.classList.toggle('touch', touch); readSave();
 /* The picture of the race: real 3D (view3.js), or the simple one from above (view.js) where the device cannot do it, does it too slowly, or the player wants that */
