@@ -2472,5 +2472,5 @@ function makeHub(opt) {
   };
 }
 
-export const VERSION = '4.2.1';
+export const VERSION = '4.3.0';
 export { makeHub, roadOf, netRoad, MARATHONS, TRACKS, BEAT, WIRE, BOARD, boardPlay };

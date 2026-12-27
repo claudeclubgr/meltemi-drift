@@ -25,6 +25,7 @@ button{font:inherit;color:inherit;border:0;border-radius:10px;padding:0 16px;min
 button:hover{filter:brightness(1.05)}button:active{transform:translateY(2px)}
 button:disabled{cursor:default;transform:none;filter:none}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+body.joy #app :focus,body.joy #sheets :focus,body.joy #netbar :focus,body.joy #fresh:focus{outline:4px solid var(--sun);outline-offset:0;box-shadow:0 0 0 7px var(--ink);z-index:3}body.joy.racing #pad{display:none}
 svg{width:24px;height:24px;fill:currentColor;pointer-events:none;flex:none}
 canvas{pointer-events:none}canvas.live{pointer-events:auto;touch-action:pan-y;cursor:grab;display:block}canvas.live:active{cursor:grabbing}
 h1,h2,h3{font-family:var(--xc);font-weight:900;font-style:italic;margin:0;line-height:.95}h2{font-size:30px}h3{font-size:22px}
@@ -11124,11 +11125,11 @@ function creditsSheet() { sheet(h('div', h('h2', 'Credits'), h('dl.credits', CRE
 function settingsSheet() {
   const menu = live.mode === 'menu', box = h('div.settings'), set = (k, v) => { save[k] = v; store(); applySettings(); draw(); }, line = (name, ctl) => h('div.sline', h('span', name), ctl), draw = () => {
     fill(box, h('h2', _('Ρυθμίσεις', 'Settings')), line(_('Γλώσσα', 'Language'), seg([['el', 'Ελληνικά'], ['en', 'English']], save.lang, (v) => { set('lang', v); paint(); })),
-      loudness(), touch && navigator.vibrate ? toggle(_('Δόνηση', 'Vibration'), save.vib, (v) => set('vib', v)) : null,
+      loudness(), (touch && navigator.vibrate) || Joy.there() ? toggle(_('Δόνηση', 'Vibration'), save.vib, (v) => set('vib', v)) : null,
       line(_('Κάμερα', 'Camera'), seg(camsHere().map((k) => [k, tx(CAMS[k])]), camNow(), (v) => set('cam', v))), menu ? h('button.seecams', { onclick: () => { Sound.click(); pickCam(null, draw); } }, svg('camera'), _('Δες τις κάμερες σε εικόνα', 'See the cameras in pictures')) : null,
       touch ? line(_('Τιμόνι', 'Steering'), seg([[0, _('Αριστερά', 'Left')], [1, _('Δεξιά', 'Right')]], save.side, (v) => set('side', v))) : null, touch ? line(_('Μέγεθος κουμπιών', 'Button size'), seg([[0, _('Μικρά', 'Small')], [1, _('Κανονικά', 'Normal')], [2, _('Μεγάλα', 'Large')]], save.size, (v) => set('size', v))) : null,
       touch ? null : toggle(_('Αυτόματο γκάζι', 'Automatic throttle'), save.auto, (v) => set('auto', v)), line(_('Γραφικά', 'Graphics'), seg([['auto', _('Αυτόματα', 'Auto')], ['high', '3D'], ['low', _('Απλά', 'Simple')]], save.q, (v) => { save.g3 = 0; const was = view; set('q', v); if (v === 'high' && was === view && !view.three) not3D(); })), toggle(_('Μετρητής FPS στον αγώνα', 'FPS counter in races'), save.fps, (v) => set('fps', v)),
-      canFull() ? btn(document.fullscreenElement ? _('Έξοδος από πλήρη οθόνη', 'Leave full screen') : _('Πλήρης οθόνη', 'Full screen'), () => { goFull(); setTimeout(draw, 400); }) : null, touch ? null : h('p.fine', _('Βέλη ή WASD για οδήγηση, Space για drift, Shift για νίτρο, C για άλλη κάμερα, R για επαναφορά, P για παύση.', 'Arrows or WASD to drive, Space to drift, Shift for nitro, C for another camera, R to reset, P to pause.')),
+      canFull() ? btn(document.fullscreenElement ? _('Έξοδος από πλήρη οθόνη', 'Leave full screen') : _('Πλήρης οθόνη', 'Full screen'), () => { goFull(); setTimeout(draw, 400); }) : null, touch ? null : h('p.fine', _('Βέλη ή WASD για οδήγηση, Space για drift, Shift για νίτρο, C για άλλη κάμερα, R για επαναφορά, P για παύση.', 'Arrows or WASD to drive, Space to drift, Shift for nitro, C for another camera, R to reset, P to pause.')), Joy.there() || !touch ? h('p.fine', Joy.there() ? Joy.help() : _('Παίζεται και με χειριστήριο: σύνδεσέ το και πάτα ένα κουμπί του.', 'A controller works too: connect it and press one of its buttons.')) : null,
 btn('Credits', creditsSheet), h('p.fine.ver', `Meltemi Drift ${VERSION}`));
   }; draw(); sheet(box);
 }
@@ -11173,7 +11174,8 @@ const isNet = () => !!live.j && live.j.kind === 'net';
 /* Inside the Claude Club its page says who plays (club-save): window.clubMember = {in, name, signIn}. A member has the name of the account there, whole, and changes it there; everybody else types one. */
 const clubName = () => (window.clubMember && window.clubMember.in && window.clubMember.name.trim()) || '', netName = () => clubName() || save.name;
 const nameField = () => (clubName() ? h('b.myname', clubName()) : h('input', { type: 'text', maxLength: 14, value: save.name, placeholder: _('Το όνομά σου', 'Your name'), autocomplete: 'off', spellcheck: false, 'aria-label': _('Το όνομά σου', 'Your name'), oninput: (e) => { save.name = e.target.value.replace(/[<>&"]/g, '').trimStart().slice(0, 14); store(); }, onchange: () => { if (NET.state === 'on') NET.identity(); }, onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); } }));
-for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, (e) => { if (OL.known || (k === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || !/^(.|Enter|Arrow.+)$/u.test(e.key)))) return; OL.known = true; if (NET.state === 'on') NET.identity(); if (NET.room) keepToken(NET.token()); }, true);   // an invitation opens by itself, so the link alone must not tell its sender who pressed it, and loading the page again is no press in the game
+function met() { if (OL.known) return; OL.known = true; if (NET.state === 'on') NET.identity(); if (NET.room) keepToken(NET.token()); }
+for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, (e) => { if (k === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || !/^(.|Enter|Arrow.+)$/u.test(e.key))) return; met(); }, true);   // an invitation opens by itself, so the link alone must not tell its sender who pressed it, and loading the page again is no press in the game
 window.addEventListener('clubmember', () => { if (live.mode === 'menu') { paint(); boardWant(); } if (NET.state === 'on') NET.identity(); const n = OL.hall && OL.hall.querySelector('.lbme input, .lbme .myname'); if (n && clubName() !== (n.matches('input') ? '' : n.textContent)) n.replaceWith(nameField()); drawLobby(); drawRoom(); });
 
 /* Is there a server? The home screen asks now and then. */
@@ -11399,7 +11401,7 @@ function go(j) {
   try { if (knows(j)) pickCam(j); else showFilm(j); } catch (e) { console.error(e); film.start = true; startJob(j); }   // a film must never stand in the way of a race
 }
 
-const CAPS = { d: () => (touch ? 'DRIFT' : 'Space'), n: () => (touch ? $('tNitro').textContent : 'Shift') };
+const CAPS = { d: () => (Joy.on ? Joy.name('a') : touch ? 'DRIFT' : 'Space'), n: () => (Joy.on ? Joy.name('rb') : touch ? $('tNitro').textContent : 'Shift') };
 /* [d] and [n] in a sentence become the button's name; a comma or full stop after it stays with it */
 const spell = (text) => text.split(/(\[[dn]\][.,;:]?)/).map((t) => (/^\[[dn]\]/.test(t) ? h('span.nb', h('kbd', { cls: 'k' + t[1] }, CAPS[t[1]]()), t.slice(3)) : t));
 /* closed: a race that is not open yet can be looked at but not started */
@@ -11414,7 +11416,7 @@ function across(T) { let best = 1e9, at = 0; for (let i = 0; i < T.N; i += 3) { 
 function pickCam(j, then) {
   const e = j && j.kind !== 'marathon' ? j : nextRace(), T = roadOf(e.track, e.rev), cell = {}, row = h('div.camrow'), pick = (k) => { save.cam = k; store(); for (const q in cell) cell[q].setAttribute('aria-pressed', q === k ? 'true' : 'false'); if (film.on && live.R) { lookFrom(); view.follow(live.R.me, 0, true, live.R.T); } };
   const S = { T, o: {}, time: 1e9, own: true, see: [], cam: () => null, go: steady, set: () => stage(T, Object.assign({}, e, { mode: 'race' }), {}, across(T), 300, 350, [[150, 30, 300, 344], [92, -32, 300, 344], [44, 30, 300, 346], [-62, -30, 300, 346], [-120, 26, 300, 344]]) };
-  openStage(e, [S], [svg('camera'), h('b', _('Διάλεξε κάμερα', 'Pick a camera'))], [row, h('p.camnote', touch ? _('Την αλλάζεις όποτε θέλεις, με το κουμπί κάτω από τον χάρτη.', 'Change it whenever you like, with the button under the map.') : _('Την αλλάζεις όποτε θέλεις, με το C.', 'Change it whenever you like, with C.')),
+  openStage(e, [S], [svg('camera'), h('b', _('Διάλεξε κάμερα', 'Pick a camera'))], [row, h('p.camnote', Joy.on ? _(`Την αλλάζεις όποτε θέλεις, με το ${Joy.name('y')}.`, `Change it whenever you like, with ${Joy.name('y')}.`) : touch ? _('Την αλλάζεις όποτε θέλεις, με το κουμπί κάτω από τον χάρτη.', 'Change it whenever you like, with the button under the map.') : _('Την αλλάζεις όποτε θέλεις, με το C.', 'Change it whenever you like, with C.')),
     btn(j ? _('Πάμε', 'Go') : _('Εντάξει', 'OK'), () => { save.seen.cam = save.tips.cam = 1; store(); if (j) { film.start = true; startJob(j); } else { closeSheet(film.sheet); then(); } }, 'big')], {});
   film.foot.classList.add('cams'); film.onready = () => { const flat = innerHeight < 481 && innerWidth > innerHeight, P = flat ? camPics(124, 86) : innerWidth > 820 ? camPics(172, 124) : camPics(Math.min(116, Math.floor((innerWidth - 50) / 3)), 132); for (const k of camsHere()) { cell[k] = h('button', { onclick: () => { Sound.click(); pick(k); } }, P[k], h('span', tx(CAMS[k]))); row.append(cell[k]); } pick(camNow()); document.body.style.setProperty('--fb', film.foot.offsetHeight + 'px'); };
   scene(0);
@@ -12267,8 +12269,100 @@ function marathonNote(R, res) {
   return h('div.marmore', h('ol.legtimes', cells), live.found.length ? h('div.found', h('h3', `${_('Βρήκες καινούρια κρυμμένη σκηνή', 'You found a new hidden scene')} (${mine().eggs.length}/${Object.keys(EGGS).length})`), eggList(live.found)) : null);
 }
 
+/* ---------- joy: a controller (Xbox, PlayStation, Switch and the like), in the race and in the menu.
+   The page asks for it once a frame (Joy.poll, from loop in main.js). In a race readInput takes Joy.hands(); everywhere else the stick or the cross moves the focus from button to button and A presses it.
+   The numbers of the buttons are those of the «standard» layout of the Gamepad API. A browser shows a controller only after one of its buttons was pressed. ---------- */
+const Joy = (() => {
+  const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 }, DEAD = 0.16, FULL = 0.94;
+  const PRESS = Object.keys(B).filter((k) => k !== 'rt' && k !== 'lt'), J = { on: false, id: null, kind: 'xbox' };   // on: the last thing the player touched was the controller. id: its place in the list of the browser
+  let was = [], now = [], spent = new Set(), stick = 0, tilt = false, away = '', next = 0, tries = [], here = null; const spots = new WeakMap();   // spent: buttons that did something in the menu, silent in the race until they are let go. Never the triggers: whoever holds the throttle down before the start wants to drive
+  const NAMES = { xbox: { a: 'A', b: 'B', y: 'Y', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Menu', back: 'View' }, sony: { a: '✕', b: '○', y: '△', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Create' }, nintendo: { a: 'B', b: 'A', y: 'X', rb: 'R', lt: 'ZL', rt: 'ZR', start: '+', back: '−' } };
+  const kindOf = (id) => (/054c|dualsense|dualshock|playstation|ps[345]\b|wireless controller/i.test(id) && !/xbox/i.test(id) ? 'sony' : /057e|nintendo|joy-con|switch/i.test(id) ? 'nintendo' : 'xbox'), name = (k) => NAMES[J.kind][k];
+  const down = (p, i) => { const b = p.buttons[i]; return !!b && (b.pressed || b.value > (i === B.lt || i === B.rt ? 0.25 : 0.5)); };
+  const all = () => { try { return [...navigator.getGamepads()].filter((p) => p && p.connected); } catch (e) { return []; } };   // a page around us may forbid it
+  /* The stick as a number from -1 to 1: nothing near the middle, fine around it, all of it a little before the rim */
+  const bend = (v) => { const a = clamp((Math.abs(v) - DEAD) / (FULL - DEAD), 0, 1); return Math.sign(v) * Math.pow(a, 1.35); };
+  const held = (k) => !!now[B[k]] && !spent.has(B[k]), hit = (k) => held(k) && !was[B[k]];
+  function use(on) { if (J.on === on) return; J.on = on; document.body.classList.toggle('joy', on); if (!on) spent.clear(); }
+  for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, () => use(false), true);
+
+  /* ---- the race ---- */
+  const hands = () => (J.on ? { x: now[B.left] || now[B.right] ? (now[B.right] ? 1 : 0) - (now[B.left] ? 1 : 0) : bend(stick), gas: held('rt'), brake: held('lt'), hand: held('a') || held('lb'), nitro: held('rb') || held('x') } : { x: 0, gas: false, brake: false, hand: false, nitro: false });
+  function race() {
+    if (hit('start')) { pause(); return; } if (netHands()) return; if (['rt', 'a', 'lb', 'rb', 'x'].some(hit)) startTap(); if (hit('y')) nextCam(); if (hit('back')) putBack();
+  }
+
+  /* ---- the menu ---- */
+  /* What the buttons belong to: a question of the Club's page, the sheet on top, the line under a race that goes on without the player, or the menu */
+  function place() {
+    for (const e of document.querySelectorAll('[aria-modal="true"]')) if (!$('sheets').contains(e)) return e;
+    if (sheets.length) return sheets[sheets.length - 1]; const m = live.mode; if (m === 'race' || m === 'count') return isNet() && (live.R.me.done || live.R.me.out) && !$('netbar').hidden ? $('netbar') : null; return $('app').hidden ? null : $('app');
+  }
+  const shows = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden'; };
+  const items = (box) => [...box.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea'), ...(box === $('app') && !$('fresh').hidden ? [$('fresh')] : [])].filter(shows);
+  const typed = (e) => /TEXTAREA/.test(e.tagName) || (e.tagName === 'INPUT' && e.type !== 'range'), page = (box) => (box === $('app') ? $('screen').dataset.key : '');
+  const stuck = (e) => !!e.closest('.stickrow,.stick');   // lies over the end of a list that scrolls
+  /* The list that scrolls around a button */
+  const listOf = (box, e) => { let s = e.parentElement; while (s && s !== box && !(s.scrollHeight > s.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement; return s === box ? null : s; };
+  function mark(box, e) {
+    e.focus({ preventScroll: true }); const s = listOf(box, e); if (s && !stuck(e)) e.scrollIntoView({ block: 'center', inline: 'nearest' }); note(box, e);
+  }
+  const note = (box, e) => { const r = e.getBoundingClientRect(); spots.set(box, { page: page(box), x: r.left + r.width / 2, y: r.top + r.height / 2 }); };
+  /* The button that has the focus. Many screens are drawn anew after a press, so the one nearest to the old place takes over */
+  function current(box) {
+    const e = document.activeElement; if (e && e !== document.body && box.contains(e) && shows(e)) return e; const l = items(box), s = spots.get(box); if (!l.length) return null; let to = null;
+    if (s && s.page === page(box)) { let best = 1e9; for (const q of l) { if (typed(q)) continue; const r = q.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - s.x, r.top + r.height / 2 - s.y); if (d < best) { best = d; to = q; } } }
+    to = to || l.find((q) => q.matches('.big') && !typed(q)) || (box === $('app') && l.find((q) => $('screen').contains(q))) || l.find((q) => !typed(q) && !q.matches('.x')) || l[0]; mark(box, to); return to;
+  }
+  function move(box, dx, dy) {
+    const e = current(box); if (!e) return; if (e.type === 'range' && dx) { e.value = +e.value + dx * 5; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return; }
+    const a = e.getBoundingClientRect(), gap = (p, q, r, s) => Math.max(0, r - q, p - s); let best = 1e9, to = null; const mine = listOf(box, e);
+    for (const q of items(box)) {
+      if (q === e) continue; const b = q.getBoundingClientRect(), its = listOf(box, q), other = its !== mine; if (other && its && !its.contains(e)) { const w = its.getBoundingClientRect(), y = (b.top + b.bottom) / 2; if (y < w.top || y > w.bottom) continue; }   // scrolled out of a list the player is not in
+      const mx = (b.left + b.right - a.left - a.right) / 2, my = (b.top + b.bottom - a.top - a.bottom) / 2, ahead = dx ? mx * dx : my * dy; if (ahead < 4) continue;
+      const side = dx ? gap(a.top, a.bottom, b.top, b.bottom) : gap(a.left, a.right, b.left, b.right), far = dx ? Math.max(0, dx > 0 ? b.left - a.right : a.left - b.right) : Math.max(0, dy > 0 ? b.top - a.bottom : a.top - b.bottom); if (dx ? side > Math.max(a.height, b.height) : side > (far + a.width) * 2) continue;
+      const d = far + side * 3 + ahead * 0.15 + Math.abs(dx ? my : mx) * 0.12 + (other && mine && !mine.contains(q) && dy ? 1e4 : 0) + (dy > 0 && stuck(q) && !stuck(e) ? 1e5 : 0); if (d < best) { best = d; to = q; }
+    }
+    if (to) { mark(box, to); }
+  }
+  /* As Esc does: a result and a room are left only with their own buttons */
+  function back() {
+    const top = sheets[sheets.length - 1]; if (live.mode === 'pause') { if (sheets.length > 1) closeSheet(); else resume(); } else if (top) { if (!top.querySelector('.result,.room,.opening')) { Sound.click(); closeSheet(); } } else if (live.mode === 'menu' && ui.tab !== 'home') { Sound.click(); goTab('home'); }
+  }
+  function menu(t) {
+    const box = place(); if (box !== here) { here = box; away = ''; } if (!box) return; const club = box !== $('app') && !$('sheets').contains(box);
+    if (hit('start') && !club) { if (live.mode === 'pause') { closeAllButPause(); resume(); return; } if (isNet() && (live.mode === 'race' || live.mode === 'count') && sheets.length) { closeSheet(); return; } }
+    const e = current(box); if (e) note(box, e);
+    const x = now[B.left] ? -1 : now[B.right] ? 1 : tries[0] || 0, y = now[B.up] ? -1 : now[B.down] ? 1 : tries[1] || 0, way = y ? 'y' + y : x ? 'x' + x : '';
+    if (way !== away) { away = way; next = t + 380; if (way) move(box, y ? 0 : x, y); } else if (way && t > next) { next = t + 110; move(box, y ? 0 : x, y); }
+    if (hit('a')) { spend('a'); const o = box.querySelector('.opening'), q = document.activeElement; if (q && q !== document.body && box.contains(q)) { if (q.tagName === 'BUTTON') q.click(); } else if (o) o.click(); return; }
+    if (hit('b') && !club) { spend('b'); back(); return; }
+    if (box === $('app')) { const d = (hit('rb') ? 1 : 0) - (hit('lb') ? 1 : 0), i = TABS.findIndex((q) => q[0] === ui.tab); if (d) { spend('lb', 'rb'); Sound.click(); goTab(TABS[(i + d + TABS.length) % TABS.length][0]); return; } const s = (hit('rt') ? 1 : 0) - (hit('lt') ? 1 : 0), q = s && box.querySelectorAll('.stage>.round,.region>.round')[s > 0 ? 1 : 0]; if (q && !q.disabled) q.click(); }
+    else if (film.on && hit('rb')) { const f = box.querySelector('.film'); if (f) f.click(); }
+  }
+  const closeAllButPause = () => { while (sheets.length > 1) closeSheet(); }, spend = (...l) => { for (const k of l) if (now[B[k]]) spent.add(B[k]); };
+
+  function lost() { J.id = null; now = []; was = []; stick = 0; tries = []; if (!J.on) return; use(false); if ((live.mode === 'race' || live.mode === 'count') && !isNet()) pause(); toast(_('Το χειριστήριο αποσυνδέθηκε', 'The controller is disconnected')); }
+  function poll(t) {
+    const l = all(); let woke = false, p = l.find((q) => q.index === J.id); if (J.id != null && !p) { lost(); return; }
+    if (!l.length) return; const fresh = l.find((q) => q !== p && q.buttons.some((b, i) => down(q, i))); if (fresh && !(p && p.buttons.some((b, i) => down(p, i)))) { const first = J.id == null; p = fresh; J.id = p.index; J.kind = kindOf(p.id); was = []; now = []; if (first && live.mode === 'menu') toast(p.mapping === 'standard' ? _('Το χειριστήριο είναι έτοιμο', 'The controller is ready') : _('Ο browser δεν ξέρει αυτό το χειριστήριο. Κάποια κουμπιά ίσως είναι αλλού.', 'The browser does not know this controller. Some buttons may be elsewhere.')); }
+    if (!p) return; was = now; now = Array.from({ length: Math.min(17, p.buttons.length) }, (q, i) => down(p, i)); for (const i of spent) if (!now[i]) spent.delete(i);
+    const ax = p.axes[0] || 0, ay = p.axes[1] || 0, far = Math.hypot(ax, ay) > 0.5, press = now.some((v, i) => v && !was[i]); stick = ax; tries = far ? (Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]) : [];
+    /* Another window has the keyboard: somebody plays another game with this controller. A press only asks for the focus */
+    if (!document.hasFocus()) { if (press) { window.focus(); spend(...PRESS); } now = now.map(() => false); stick = 0; tries = []; if (!document.hasFocus()) return; }
+    if (press || (far && !tilt)) { woke = !J.on; if (woke) use(true); if (press) { met(); wake(); } } tilt = far; if (!J.on) return;
+    const m = live.mode; if ((m === 'race' || m === 'count') && !sheets.length && !place()) { here = null; race(); return; } if (!woke) { menu(t); return; }
+    /* The press that brings the controller out only shows where the focus is */
+    spend(...PRESS); const box = place(); here = box; away = tries[1] ? 'y' + tries[1] : tries[0] ? 'x' + tries[0] : now[B.up] ? 'y-1' : now[B.down] ? 'y1' : now[B.left] ? 'x-1' : now[B.right] ? 'x1' : ''; next = t + 600; if (box) current(box);
+  }
+  /* A push in the hands, together with the vibration of a phone. ms: as long as the phone's */
+  function rumble(ms) { const p = J.on && all().find((q) => q.index === J.id), v = p && p.vibrationActuator; if (!v || !v.playEffect) return; const k = clamp(ms / 60, 0.25, 1); try { const r = v.playEffect('dual-rumble', { startDelay: 0, duration: ms * 3, strongMagnitude: k, weakMagnitude: k * 0.6 }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* this one cannot */ } }
+  const help = () => _(`Χειριστήριο: ${name('rt')} γκάζι, ${name('lt')} φρένο, αριστερός μοχλός για στρίψιμο, ${name('a')} για drift, ${name('rb')} για νίτρο, ${name('y')} για άλλη κάμερα, ${name('back')} για επαναφορά, ${name('start')} για παύση.`, `Controller: ${name('rt')} throttle, ${name('lt')} brake, left stick to steer, ${name('a')} to drift, ${name('rb')} for nitro, ${name('y')} for another camera, ${name('back')} to reset, ${name('start')} to pause.`);
+  return Object.assign(J, { poll, hands, rumble, name, help, there: () => J.id != null });
+})();
+
 /* ---------- main: the flow of a race, input, what is shown while driving ---------- */
-const VERSION = '4.2.1';
+const VERSION = '4.3.0';
 const touch = matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches);
 document.body.classList.toggle('touch', touch); readSave();
 /* The picture of the race: real 3D (view3.js), or the simple one from above (view.js) where the device cannot do it, does it too slowly, or the player wants that */
@@ -12337,7 +12431,7 @@ function startTap() {
   if (live.mode === 'race' && R.t < 0.14 && !R.me.n.perfect) perfect();
 }
 function perfect() { const c = live.R.me; c.n.perfect = 1; c.burst = Math.max(c.burst, 1); Sound.good(3); say(_('Τέλεια εκκίνηση!', 'Perfect start!'), true, 1.2); buzz(30); }
-const buzz = (ms) => { const a = navigator.userActivation; if (!film.on && save.vib && touch && navigator.vibrate && (!a || a.hasBeenActive)) try { navigator.vibrate(ms); } catch (e) { /* blocked by the page around us */ } };
+const buzz = (ms) => { if (!film.on && save.vib) Joy.rumble(ms); const a = navigator.userActivation; if (!film.on && save.vib && touch && navigator.vibrate && (!a || a.hasBeenActive)) try { navigator.vibrate(ms); } catch (e) { /* blocked by the page around us */ } };
 
 function finish() {
   const R = live.R, j = live.j, res = resultOf(R, j); live.res = res; if (j.kind === 'trial') return; if (j.kind === 'net') { netFinish(res); return; } live.end = R.me.out ? 1.6 : 2.4; Music.rest(); $('pad').hidden = true; $('coach').hidden = true;
@@ -12395,8 +12489,9 @@ window.addEventListener('keydown', (e) => {
   if (m !== 'race' && m !== 'count') return; if (isNet()) { const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code); if (n && !e.repeat) NET.send({ k: 'shout', n: n[1] - 1 }); if (netHands()) return; }
   if (DRIVE.includes(e.code)) { if (!e.repeat && TAPS.includes(e.code)) startTap(); keys.add(e.code); e.preventDefault(); }
   if (e.code === 'KeyC' && !e.repeat) nextCam();
-  if (e.code === 'KeyR' && m === 'race' && !e.repeat && !live.R.me.done) { if (live.R.run) live.R.run.reset = true; else resetCar(live.R.T, live.R.me); }
+  if (e.code === 'KeyR' && !e.repeat) putBack();
 });
+function putBack() { const R = live.R; if (live.mode !== 'race' || R.me.done) return; if (R.run) R.run.reset = true; else resetCar(R.T, R.me); }
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('pointerdown', () => { wake(); window.focus(); });
 window.addEventListener('contextmenu', (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
@@ -12413,12 +12508,12 @@ hold($('tDrift'), 'hand'); hold($('tNitro'), 'nitro'); hold($('tBrake'), 'brake'
 }
 $('bPause').onclick = () => { Sound.click(); pause(); };
 function readInput(dt) {
-  if (isNet() && live.R.me.net) return; const I = live.R.me.inp; if (isNet()) { if (sheets.length) { I.gas = I.steer = I.brake = 0; I.hand = I.nitro = false; return; } if (keys.size || pad.left || pad.right || pad.hand || pad.nitro || pad.brake) NET.touched = true; }
-  const k = (...n) => n.some((x) => keys.has(x)), want = (k('ArrowRight', 'KeyD') || pad.right ? 1 : 0) - (k('ArrowLeft', 'KeyA') || pad.left ? 1 : 0);
-  const rate = (want === 0 || want * I.steer < 0 ? 11 : 6.5) * dt; I.steer += clamp(want - I.steer, -rate, rate); const auto = (touch && !keys.size) || save.auto;
-  I.brake = k('ArrowDown', 'KeyS') || pad.brake ? 1 : 0; I.gas = auto ? (I.brake ? 0 : 1) : k('ArrowUp', 'KeyW') ? 1 : 0;
-  I.hand = k('Space') || pad.hand; const m = live.R.me; if (auto && m.drifting && !I.hand && want * m.side <= 0) I.gas = 0;   // a throttle that works by itself also lifts by itself: hands straight or against the slide, and the slide closes
-  I.nitro = k('ShiftLeft', 'ShiftRight', 'KeyX', 'KeyN') || pad.nitro; if (I.nitro && auto && !I.brake) I.gas = 1;
+  if (isNet() && live.R.me.net) return; const I = live.R.me.inp, J = Joy.hands(); if (isNet()) { if (sheets.length) { I.gas = I.steer = I.brake = 0; I.hand = I.nitro = false; return; } if (keys.size || pad.left || pad.right || pad.hand || pad.nitro || pad.brake || J.x || J.gas || J.brake || J.hand || J.nitro) NET.touched = true; }
+  const k = (...n) => n.some((x) => keys.has(x)), want = clamp((k('ArrowRight', 'KeyD') || pad.right ? 1 : 0) - (k('ArrowLeft', 'KeyA') || pad.left ? 1 : 0) + J.x, -1, 1);
+  const rate = (J.x ? 14 : want === 0 || want * I.steer < 0 ? 11 : 6.5) * dt; I.steer += clamp(want - I.steer, -rate, rate); const auto = (touch && !keys.size && !Joy.on) || save.auto;
+  I.brake = k('ArrowDown', 'KeyS') || pad.brake || J.brake ? 1 : 0; I.gas = auto ? (I.brake ? 0 : 1) : k('ArrowUp', 'KeyW') || J.gas ? 1 : 0;
+  I.hand = k('Space') || pad.hand || J.hand; const m = live.R.me; if (auto && m.drifting && !I.hand && want * m.side <= 0) I.gas = 0;   // a throttle that works by itself also lifts by itself: hands straight or against the slide, and the slide closes
+  I.nitro = k('ShiftLeft', 'ShiftRight', 'KeyX', 'KeyN') || pad.nitro || J.nitro; if (I.nitro && auto && !I.brake) I.gas = 1;
 }
 
 /* The camera: from above and still, from above and turning with the road, or behind the car. The simple picture has only the first two. */
@@ -12464,10 +12559,10 @@ const clock1 = (s) => { const t = Math.floor(s * 10 + 1e-6), m = Math.floor(t / 
 
 /* First races: short hints, each until it has been done */
 const COACH = [
-  ['steer', () => (touch ? _('Με τον αντίχειρα στρίβεις. Το γκάζι πατιέται μόνο του.', 'Steer with your thumb. The throttle works by itself.') : _('Πάνω βέλος για γκάζι, αριστερά και δεξιά για να στρίβεις.', 'Up arrow for throttle, left and right to steer.')), (R) => R.t > 5],
-  ['drift', () => (touch ? _('Σε στροφή κράτα DRIFT μαζί με το τιμόνι. Άσε το τιμόνι και το αμάξι ισιώνει.', 'In a corner hold DRIFT with the steering. Let the steering go and the car straightens.') : _('Σε στροφή κράτα Space μαζί με το βέλος. Με γκάζι γλιστράς πιο πολύ, χωρίς γκάζι μαζεύεται.', 'In a corner hold Space with the arrow. Throttle widens the slide, lifting off closes it.')), (R) => R.me.n.longest > 0.5],
-  ['nitro', () => (touch ? _('Το drift γέμισε νίτρο. Κράτα ΝΙΤΡΟ στην ευθεία.', 'Drifting filled your nitro. Hold NITRO on the straight.') : _('Το drift γέμισε νίτρο. Κράτα Shift στην ευθεία.', 'Drifting filled your nitro. Hold Shift on the straight.')), (R) => R.me.n.nitro > 0.4],
-  ['cam', () => (touch ? _('Το κουμπί κάτω από τον χάρτη αλλάζει κάμερα. Δοκίμασε τη «Ράλι», πίσω από το αμάξι.', 'The button under the map changes the camera. Try “Rally”, behind the car.') : _('Με το C αλλάζεις κάμερα. Δοκίμασε τη «Ράλι», πίσω από το αμάξι.', 'Press C to change the camera. Try “Rally”, behind the car.')), (R) => R.t - (live.tip = live.tip || R.t) > 7 || save.cam === 'back'],
+  ['steer', () => (Joy.on ? _(`Με το ${Joy.name('rt')} δίνεις γκάζι, με τον αριστερό μοχλό στρίβεις.`, `${Joy.name('rt')} is the throttle, the left stick steers.`) : touch ? _('Με τον αντίχειρα στρίβεις. Το γκάζι πατιέται μόνο του.', 'Steer with your thumb. The throttle works by itself.') : _('Πάνω βέλος για γκάζι, αριστερά και δεξιά για να στρίβεις.', 'Up arrow for throttle, left and right to steer.')), (R) => R.t > 5],
+  ['drift', () => (Joy.on ? _(`Σε στροφή κράτα ${Joy.name('a')} μαζί με τον μοχλό. Με γκάζι γλιστράς πιο πολύ, χωρίς γκάζι μαζεύεται.`, `In a corner hold ${Joy.name('a')} with the stick. Throttle widens the slide, lifting off closes it.`) : touch ? _('Σε στροφή κράτα DRIFT μαζί με το τιμόνι. Άσε το τιμόνι και το αμάξι ισιώνει.', 'In a corner hold DRIFT with the steering. Let the steering go and the car straightens.') : _('Σε στροφή κράτα Space μαζί με το βέλος. Με γκάζι γλιστράς πιο πολύ, χωρίς γκάζι μαζεύεται.', 'In a corner hold Space with the arrow. Throttle widens the slide, lifting off closes it.')), (R) => R.me.n.longest > 0.5],
+  ['nitro', () => (Joy.on ? _(`Το drift γέμισε νίτρο. Κράτα ${Joy.name('rb')} στην ευθεία.`, `Drifting filled your nitro. Hold ${Joy.name('rb')} on the straight.`) : touch ? _('Το drift γέμισε νίτρο. Κράτα ΝΙΤΡΟ στην ευθεία.', 'Drifting filled your nitro. Hold NITRO on the straight.') : _('Το drift γέμισε νίτρο. Κράτα Shift στην ευθεία.', 'Drifting filled your nitro. Hold Shift on the straight.')), (R) => R.me.n.nitro > 0.4],
+  ['cam', () => (Joy.on ? _(`Με το ${Joy.name('y')} αλλάζεις κάμερα. Δοκίμασε τη «Ράλι», πίσω από το αμάξι.`, `Press ${Joy.name('y')} to change the camera. Try “Rally”, behind the car.`) : touch ? _('Το κουμπί κάτω από τον χάρτη αλλάζει κάμερα. Δοκίμασε τη «Ράλι», πίσω από το αμάξι.', 'The button under the map changes the camera. Try “Rally”, behind the car.') : _('Με το C αλλάζεις κάμερα. Δοκίμασε τη «Ράλι», πίσω από το αμάξι.', 'Press C to change the camera. Try “Rally”, behind the car.')), (R) => R.t - (live.tip = live.tip || R.t) > 7 || save.cam === 'back'],
 ];
 function coach() { const R = live.R, c = COACH.find((q) => !save.tips[q[0]] && (q[0] !== 'cam' || view.three)), e = $('coach'); if (!c || !R || R.demo || R.me.done || R.me.out || live.mode === 'menu') { e.hidden = true; return; } if (R.going && c[2](R)) { save.tips[c[0]] = 1; store(); coach(); return; } if (e.hidden) e.classList.toggle('up', tall()); e.hidden = false; put('coach', c[1]()); }
 
@@ -12560,7 +12655,7 @@ function countFps(raw) {
   if (raw > 1) { Fps.n = Fps.t = 0; return; } Fps.n++; Fps.t += raw; if (Fps.t < 0.5) return; $('fps').textContent = Math.round(Fps.n / Fps.t) + ' FPS'; Fps.n = Fps.t = 0;
 }
 function loop(now) {
-  requestAnimationFrame(loop); const raw = (now - then) / 1000 || 0, dt = Math.min(0.05, raw); then = now; if (save.fps) countFps(raw); const run = step(dt, Math.max(0, raw)), m = live.mode;
+  requestAnimationFrame(loop); const raw = (now - then) / 1000 || 0, dt = Math.min(0.05, raw); then = now; if (save.fps) countFps(raw); Joy.poll(now); const run = step(dt, Math.max(0, raw)), m = live.mode;
   if (view.lost && now - view.lost > 4000) { no3D = 2; applySettings(); }   // the graphics card did not come back
   if (m !== 'race') draws(() => { artTick(9); for (const c of document.querySelectorAll('canvas.live')) c.tick(dt); });
   if (run || m === 'pause') draws(() => inBetween(() => view.draw(live.R, m === 'pause' ? 0 : m === 'show' ? dt * film.rate : dt, menuShift()))); if (m === 'race' && save.q === 'auto' && baked && raw < 0.5) view.tune(raw);
