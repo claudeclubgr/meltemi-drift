@@ -25,7 +25,7 @@ button{font:inherit;color:inherit;border:0;border-radius:10px;padding:0 16px;min
 button:hover{filter:brightness(1.05)}button:active{transform:translateY(2px)}
 button:disabled{cursor:default;transform:none;filter:none}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
-body.joy #app :focus,body.joy #sheets :focus,body.joy #netbar :focus,body.joy #fresh:focus{outline:4px solid var(--sun);outline-offset:0;box-shadow:0 0 0 7px var(--ink);z-index:3}body.joy.racing #pad{display:none}
+body.joy #app :focus,body.joy #sheets :focus,body.joy #netbar :focus,body.joy #fresh:focus{outline:4px solid var(--sun);outline-offset:0;box-shadow:0 0 0 7px var(--ink);z-index:3}body.joy.racing #pad{display:none}.teach{display:grid;gap:12px}.teachwhat{font:italic 900 30px/1.1 var(--xc);color:var(--coral);min-height:66px;display:grid;place-items:center}
 svg{width:24px;height:24px;fill:currentColor;pointer-events:none;flex:none}
 canvas{pointer-events:none}canvas.live{pointer-events:auto;touch-action:pan-y;cursor:grab;display:block}canvas.live:active{cursor:grabbing}
 h1,h2,h3{font-family:var(--xc);font-weight:900;font-style:italic;margin:0;line-height:.95}h2{font-size:30px}h3{font-size:22px}
@@ -11129,7 +11129,7 @@ function settingsSheet() {
       line(_('Κάμερα', 'Camera'), seg(camsHere().map((k) => [k, tx(CAMS[k])]), camNow(), (v) => set('cam', v))), menu ? h('button.seecams', { onclick: () => { Sound.click(); pickCam(null, draw); } }, svg('camera'), _('Δες τις κάμερες σε εικόνα', 'See the cameras in pictures')) : null,
       touch ? line(_('Τιμόνι', 'Steering'), seg([[0, _('Αριστερά', 'Left')], [1, _('Δεξιά', 'Right')]], save.side, (v) => set('side', v))) : null, touch ? line(_('Μέγεθος κουμπιών', 'Button size'), seg([[0, _('Μικρά', 'Small')], [1, _('Κανονικά', 'Normal')], [2, _('Μεγάλα', 'Large')]], save.size, (v) => set('size', v))) : null,
       touch ? null : toggle(_('Αυτόματο γκάζι', 'Automatic throttle'), save.auto, (v) => set('auto', v)), line(_('Γραφικά', 'Graphics'), seg([['auto', _('Αυτόματα', 'Auto')], ['high', '3D'], ['low', _('Απλά', 'Simple')]], save.q, (v) => { save.g3 = 0; const was = view; set('q', v); if (v === 'high' && was === view && !view.three) not3D(); })), toggle(_('Μετρητής FPS στον αγώνα', 'FPS counter in races'), save.fps, (v) => set('fps', v)),
-      canFull() ? btn(document.fullscreenElement ? _('Έξοδος από πλήρη οθόνη', 'Leave full screen') : _('Πλήρης οθόνη', 'Full screen'), () => { goFull(); setTimeout(draw, 400); }) : null, touch ? null : h('p.fine', _('Βέλη ή WASD για οδήγηση, Space για drift, Shift για νίτρο, C για άλλη κάμερα, R για επαναφορά, P για παύση.', 'Arrows or WASD to drive, Space to drift, Shift for nitro, C for another camera, R to reset, P to pause.')), Joy.there() || !touch ? h('p.fine', Joy.there() ? Joy.help() : _('Παίζεται και με χειριστήριο: σύνδεσέ το και πάτα ένα κουμπί του.', 'A controller works too: connect it and press one of its buttons.')) : null,
+      canFull() ? btn(document.fullscreenElement ? _('Έξοδος από πλήρη οθόνη', 'Leave full screen') : _('Πλήρης οθόνη', 'Full screen'), () => { goFull(); setTimeout(draw, 400); }) : null, touch ? null : h('p.fine', _('Βέλη ή WASD για οδήγηση, Space για drift, Shift για νίτρο, C για άλλη κάμερα, R για επαναφορά, P για παύση.', 'Arrows or WASD to drive, Space to drift, Shift for nitro, C for another camera, R to reset, P to pause.')), Joy.there() || !touch ? h('p.fine', Joy.there() ? Joy.help() : _('Παίζεται και με χειριστήριο: σύνδεσέ το και πάτα ένα κουμπί του.', 'A controller works too: connect it and press one of its buttons.')) : null, Joy.there() ? btn(_('Όρισε τα κουμπιά του χειριστηρίου', 'Choose the controller’s buttons'), () => Joy.teach(draw)) : null,
 btn('Credits', creditsSheet), h('p.fine.ver', `Meltemi Drift ${VERSION}`));
   }; draw(); sheet(box);
 }
@@ -12274,10 +12274,10 @@ function marathonNote(R, res) {
    The numbers of the buttons are those of the «standard» layout of the Gamepad API. A browser shows a controller only after one of its buttons was pressed. ---------- */
 const Joy = (() => {
   const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 }, DEAD = 0.16, FULL = 0.94;
-  const PRESS = Object.keys(B).filter((k) => k !== 'rt' && k !== 'lt'), J = { on: false, id: null, kind: 'xbox' };   // on: the last thing the player touched was the controller. id: its place in the list of the browser
+  const PRESS = Object.keys(B).filter((k) => k !== 'rt' && k !== 'lt'), J = { on: false, id: null, kind: 'xbox', map: null };   // on: the last thing the player touched was the controller. id: its place in the list of the browser
   let was = [], now = [], spent = new Set(), stick = 0, tilt = false, away = '', next = 0, tries = [], here = null; const spots = new WeakMap();   // spent: buttons that did something in the menu, silent in the race until they are let go. Never the triggers: whoever holds the throttle down before the start wants to drive
   const NAMES = { xbox: { a: 'A', b: 'B', y: 'Y', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Menu', back: 'View' }, sony: { a: '✕', b: '○', y: '△', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Create' }, nintendo: { a: 'B', b: 'A', y: 'X', rb: 'R', lt: 'ZL', rt: 'ZR', start: '+', back: '−' } };
-  const kindOf = (id) => (/054c|dualsense|dualshock|playstation|ps[345]\b|wireless controller/i.test(id) && !/xbox/i.test(id) ? 'sony' : /057e|nintendo|joy-con|switch/i.test(id) ? 'nintendo' : 'xbox'), name = (k) => NAMES[J.kind][k];
+  const kindOf = (id) => (/054c|dualsense|dualshock|playstation|ps[345]\b|wireless controller/i.test(id) && !/xbox/i.test(id) ? 'sony' : /057e|nintendo|joy-con|switch/i.test(id) ? 'nintendo' : 'xbox'), name = (k) => { if (J.kind !== 'own') return NAMES[J.kind][k]; const s = J.map ? J.map[k === 'back' ? 'b' : k] : { b: B[k] }; return !s ? '–' : s.b != null ? _(`κουμπί ${s.b + 1}`, `button ${s.b + 1}`) : _('σκανδάλη', 'trigger'); };   // own: a controller the browser does not know, or one whose buttons the player chose: they have numbers, as printed on most of them
   const down = (p, i) => { const b = p.buttons[i]; return !!b && (b.pressed || b.value > (i === B.lt || i === B.rt ? 0.25 : 0.5)); };
   const all = () => { try { return [...navigator.getGamepads()].filter((p) => p && p.connected); } catch (e) { return []; } };   // a page around us may forbid it
   /* The stick as a number from -1 to 1: nothing near the middle, fine around it, all of it a little before the rim */
@@ -12285,6 +12285,40 @@ const Joy = (() => {
   const held = (k) => !!now[B[k]] && !spent.has(B[k]), hit = (k) => held(k) && !was[B[k]];
   function use(on) { if (J.on === on) return; J.on = on; document.body.classList.toggle('joy', on); if (!on) spent.clear(); }
   for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, () => use(false), true);
+
+  /* ---- controllers the browser does not know, most of them plain ones with USB: every maker numbers the buttons in another way ---- */
+  /* What the player showed, for each controller by its name: { rt: {b: number of a button} or {a: number of an axis, d: which way}, right: the same, ... }. It belongs to this device */
+  const PLACE = KEY + '-pad', maps = (() => { try { return Object.assign({}, JSON.parse(localStorage.getItem(PLACE) || '{}')); } catch (e) { return {}; } })();
+  const feels = (p, s) => !!s && (s.b != null ? down(p, s.b) : (p.axes[s.a] || 0) * s.d > 0.5);
+  /* The cross of many such controllers is one axis with eight places, the tenth. Nothing pressed: more than 1, or 0 before the first touch */
+  const HAT = 9, hatOf = (p) => { if (p.mapping === 'standard' || p.axes.length <= HAT) return -1; const v = (p.axes[HAT] + 1) * 3.5, n = Math.round(v); return Math.abs(v - n) < 0.2 && n >= 0 && n < 8 ? n : -1; };
+  /* The controller as one of the standard layout: which buttons are down, and the stick */
+  function read(p) {
+    const M = J.map, n = hatOf(p), l = M ? Array.from({ length: 17 }, (q, i) => i > 11 && p.mapping === 'standard' && down(p, i)) : Array.from({ length: 17 }, (q, i) => down(p, i)); let ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    if (M) { for (const k in M) if (k in B && feels(p, M[k])) l[B[k]] = true; if (feels(p, M.b)) l[B.back] = true; if (M.right && M.right.a != null) { ax = (p.axes[M.right.a] || 0) * M.right.d; ay = p.axes[M.right.a ^ 1] || 0; } }
+    if (n >= 0) { if (n === 7 || n < 2) l[B.up] = true; if (n > 0 && n < 4) l[B.right] = true; if (n > 2 && n < 6) l[B.down] = true; if (n > 4) l[B.left] = true; } return { l, ax, ay };
+  }
+  const STEPS = { right: ['Στρίψε τέρμα δεξιά', 'Steer all the way right'], left: ['Τώρα αριστερά', 'Now left'], up: ['Πάνω', 'Up'], down: ['Κάτω', 'Down'], rt: ['Γκάζι', 'Throttle'], lt: ['Φρένο', 'Brake'], a: ['Drift, και επιλογή στα μενού', 'Drift, and choose in the menus'], rb: ['Νίτρο', 'Nitro'], y: ['Άλλη κάμερα', 'Another camera'], b: ['Πίσω στα μενού, επαναφορά στον αγώνα', 'Back in the menus, reset in a race'], start: ['Παύση', 'Pause'] };
+  let learn = null; const asked = new Set();
+  /* Asks for one button after the other. then: what comes after it */
+  function teach(then) {
+    const p = all().find((q) => q.index === J.id); if (!p || learn) return; asked.add(p.id); const L = (learn = { id: p.id, map: {}, list: ['right', 'rt', 'lt', 'a', 'rb', 'y', 'b', 'start'], i: 0, rest: null, calm: 0, axis: null, then, box: h('div.center.teach') });
+    L.draw = (no) => fill(L.box, h('h2', _('Τα κουμπιά του χειριστηρίου σου', 'The buttons of your controller')), h('p', L.i ? _('Πάτα το κουμπί που θέλεις για:', 'Press the button you want for:') : _('Με τον μοχλό ή τον σταυρό:', 'With the stick or the cross:')), h('p.teachwhat', { 'aria-live': 'polite' }, tx(STEPS[L.list[L.i]])), h('p.fine', no || `${L.i + 1}/${L.list.length}`),
+      h('div.row', L.i ? btn(_('Από την αρχή', 'Start again'), () => { L.map = {}; L.list = ['right', 'rt', 'lt', 'a', 'rb', 'y', 'b', 'start']; go1(0); }) : null, btn(_('Χωρίς αυτό', 'Without this one'), () => go1(L.i + 1))));
+    const go1 = (i) => { L.i = i; L.rest = null; L.calm = 0; L.axis = null; if (i >= L.list.length) done(L); else L.draw(); }; L.go = go1; L.draw(); L.sheet = sheet(L.box, { stay: false, onclose: () => { if (learn === L) learn = null; if (L.then) L.then(); } });
+  }
+  function done(L) { maps[L.id] = J.map = L.map; J.kind = 'own'; try { localStorage.setItem(PLACE, JSON.stringify(maps)); } catch (e) { /* only for as long as the page is open */ } const p = all().find((q) => q.index === J.id); use(true); if (p) now = read(p).l; spend(...PRESS); closeSheet(L.sheet); Sound.good(); toast(_('Έτοιμο. Τα αλλάζεις από τις ρυθμίσεις.', 'Done. You can change them in the settings.')); }
+  function learning(p, t) {
+    const L = learn, k = L.list[L.i], b = p.buttons.findIndex((q, i) => down(p, i)), hat = hatOf(p), axes = p.axes.map((v, i) => (i === HAT && p.axes.length > HAT ? 0 : v));
+    /* A step begins when everything was let go for a moment; how the axes stand then is their rest: some triggers rest at -1 */
+    if (!L.rest) { const same = L.seen && axes.every((v, i) => Math.abs(v - L.seen[i]) < 0.05); L.seen = axes; if (b >= 0 || hat >= 0 || !same || Object.values(L.map).some((q) => q.a != null && axes[q.a] * q.d > 0.4)) L.calm = t; else if (!L.calm) L.calm = t; else if (t - L.calm > 180) L.rest = axes; return; }
+    let s = null; if (b >= 0) s = { b }; else if (hat >= 0) { if (L.i) return; s = { hat: 1 }; } else {
+      const a = axes.findIndex((v, i) => Math.abs(v - L.rest[i]) > 0.6 && Math.abs(v) > 0.55 && !(L.i && L.stick && (i === L.stick.a || i === (L.stick.a ^ 1)))); if (a < 0) { L.axis = null; return; }
+      if (!L.axis || L.axis.a !== a) { L.axis = { a, d: Math.sign(axes[a]), t }; return; } if (t - L.axis.t < 160) return; s = { a, d: L.axis.d };   // a trigger may be a button too, and that one is better
+    }
+    if (Object.values(L.map).some((q) => (s.b != null ? q.b === s.b : s.a != null && q.a === s.a && q.d === s.d))) { L.rest = null; L.calm = 0; L.axis = null; Sound.nope(); L.draw(_('Αυτό το έβαλες ήδη αλλού. Πάτα ένα άλλο.', 'You already use this one. Press another.')); return; }
+    if (k === 'right') { if (s.b != null) L.list.splice(1, 0, 'left', 'up', 'down'); else if (s.a != null) L.stick = s; } if (!s.hat) L.map[k] = s; Sound.click(); L.go(L.i + 1);
+  }
 
   /* ---- the race ---- */
   const hands = () => (J.on ? { x: now[B.left] || now[B.right] ? (now[B.right] ? 1 : 0) - (now[B.left] ? 1 : 0) : bend(stick), gas: held('rt'), brake: held('lt'), hand: held('a') || held('lb'), nitro: held('rb') || held('x') } : { x: 0, gas: false, brake: false, hand: false, nitro: false });
@@ -12342,23 +12376,24 @@ const Joy = (() => {
   }
   const closeAllButPause = () => { while (sheets.length > 1) closeSheet(); }, spend = (...l) => { for (const k of l) if (now[B[k]]) spent.add(B[k]); };
 
-  function lost() { J.id = null; now = []; was = []; stick = 0; tries = []; if (!J.on) return; use(false); if ((live.mode === 'race' || live.mode === 'count') && !isNet()) pause(); toast(_('Το χειριστήριο αποσυνδέθηκε', 'The controller is disconnected')); }
+  function lost() { J.id = null; if (learn) closeSheet(learn.sheet); now = []; was = []; stick = 0; tries = []; if (!J.on) return; use(false); if ((live.mode === 'race' || live.mode === 'count') && !isNet()) pause(); toast(_('Το χειριστήριο αποσυνδέθηκε', 'The controller is disconnected')); }
   function poll(t) {
     const l = all(); let woke = false, p = l.find((q) => q.index === J.id); if (J.id != null && !p) { lost(); return; }
-    if (!l.length) return; const fresh = l.find((q) => q !== p && q.buttons.some((b, i) => down(q, i))); if (fresh && !(p && p.buttons.some((b, i) => down(p, i)))) { const first = J.id == null; p = fresh; J.id = p.index; J.kind = kindOf(p.id); was = []; now = []; if (first && live.mode === 'menu') toast(p.mapping === 'standard' ? _('Το χειριστήριο είναι έτοιμο', 'The controller is ready') : _('Ο browser δεν ξέρει αυτό το χειριστήριο. Κάποια κουμπιά ίσως είναι αλλού.', 'The browser does not know this controller. Some buttons may be elsewhere.')); }
-    if (!p) return; was = now; now = Array.from({ length: Math.min(17, p.buttons.length) }, (q, i) => down(p, i)); for (const i of spent) if (!now[i]) spent.delete(i);
-    const ax = p.axes[0] || 0, ay = p.axes[1] || 0, far = Math.hypot(ax, ay) > 0.5, press = now.some((v, i) => v && !was[i]); stick = ax; tries = far ? (Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]) : [];
+    if (!l.length) return; const fresh = l.find((q) => q !== p && q.buttons.some((b, i) => down(q, i))); if (fresh && !(p && p.buttons.some((b, i) => down(p, i)))) { const first = J.id == null; p = fresh; J.id = p.index; J.map = maps[p.id] || null; J.kind = J.map || p.mapping !== 'standard' ? 'own' : kindOf(p.id); was = []; now = []; if (first && live.mode === 'menu') { if (p.mapping === 'standard' || J.map) toast(_('Το χειριστήριο είναι έτοιμο', 'The controller is ready')); } }
+    if (!p) return; const seen = read(p); was = now; now = seen.l; for (const i of spent) if (!now[i]) spent.delete(i);
+    const { ax, ay } = seen, far = Math.hypot(ax, ay) > 0.5, press = now.some((v, i) => v && !was[i]); stick = ax; tries = far ? (Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]) : [];
     /* Another window has the keyboard: somebody plays another game with this controller. A press only asks for the focus */
     if (!document.hasFocus()) { if (press) { window.focus(); spend(...PRESS); } now = now.map(() => false); stick = 0; tries = []; if (!document.hasFocus()) return; }
+    if (learn) { if (learn.id === p.id) learning(p, t); return; }
     if (press || (far && !tilt)) { woke = !J.on; if (woke) use(true); if (press) { met(); wake(); } } tilt = far; if (!J.on) return;
-    const m = live.mode; if ((m === 'race' || m === 'count') && !sheets.length && !place()) { here = null; race(); return; } if (!woke) { menu(t); return; }
+    const m = live.mode; if (p.mapping !== 'standard' && !J.map && !asked.has(p.id) && m === 'menu' && place() === $('app')) { teach(); return; } if ((m === 'race' || m === 'count') && !sheets.length && !place()) { here = null; race(); return; } if (!woke) { menu(t); return; }
     /* The press that brings the controller out only shows where the focus is */
     spend(...PRESS); const box = place(); here = box; away = tries[1] ? 'y' + tries[1] : tries[0] ? 'x' + tries[0] : now[B.up] ? 'y-1' : now[B.down] ? 'y1' : now[B.left] ? 'x-1' : now[B.right] ? 'x1' : ''; next = t + 600; if (box) current(box);
   }
   /* A push in the hands, together with the vibration of a phone. ms: as long as the phone's */
   function rumble(ms) { const p = J.on && all().find((q) => q.index === J.id), v = p && p.vibrationActuator; if (!v || !v.playEffect) return; const k = clamp(ms / 60, 0.25, 1); try { const r = v.playEffect('dual-rumble', { startDelay: 0, duration: ms * 3, strongMagnitude: k, weakMagnitude: k * 0.6 }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* this one cannot */ } }
   const help = () => _(`Χειριστήριο: ${name('rt')} γκάζι, ${name('lt')} φρένο, αριστερός μοχλός για στρίψιμο, ${name('a')} για drift, ${name('rb')} για νίτρο, ${name('y')} για άλλη κάμερα, ${name('back')} για επαναφορά, ${name('start')} για παύση.`, `Controller: ${name('rt')} throttle, ${name('lt')} brake, left stick to steer, ${name('a')} to drift, ${name('rb')} for nitro, ${name('y')} for another camera, ${name('back')} to reset, ${name('start')} to pause.`);
-  return Object.assign(J, { poll, hands, rumble, name, help, there: () => J.id != null });
+  return Object.assign(J, { poll, hands, rumble, name, help, teach, there: () => J.id != null });
 })();
 
 /* ---------- main: the flow of a race, input, what is shown while driving ---------- */
