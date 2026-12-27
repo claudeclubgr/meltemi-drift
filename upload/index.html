@@ -10971,6 +10971,7 @@ function trialSetup(id, board) {
 }
 /* ---- the Leaderboards of the Claude Club ----
    Inside the Club its page keeps one board for each track (club-save): window.clubBoard = {mine, want, lap(run), on(news), off()}. want: the track somebody asked for on the Club's page, {track, rev}. mine: {track or track-: {steps, place}}, a lap in steps of 1/120.
+   guests: true when the Club takes the laps of people without an account too, on the board as guests; the game then says that the time counts and that only the name needs an account.
    ghost(track, rev, who): asks for the run behind a time, who: 'top' or 'mine'. A Club that does not have it yet leaves it out, and the game then offers no Top Player.
    The event clubboard on the window brings the answer to a lap ({k: 'place'}), says when a track was asked for ({k: 'want'}), and brings a run ({k: 'ghost', key, who, run: {v, steps, n, hands, name} or null}). Outside the Club there is none of it. How a run is written down and checked: boardRun, above the cars. */
 let boardWay = 'best';   // whose ghost: best (the own one), top, no
@@ -11021,7 +11022,8 @@ function boardStart(R, j) { const run = R.run, plain = run.step, tape = boardTap
 function boardKeep(j, steps, path) {
   const key = boardKey(j), own = getBoardGhost(key), top = boardGot.get(key + 'top'); if (!own || steps < own.steps) keepBoardGhost(key, steps, path); if (top && top.lap && steps < top.lap.steps) top.lap = { steps, path, name: clubName() }; boardShow(live.R, j);
 }
-const boardPlace = (n) => _(`${n}η θέση`, `No. ${n}`), boardSignIn = () => h('p.fine', _('Για να μπει ο χρόνος σου, συνδέσου στο Claude Club. ', 'Sign in to the Claude Club to get your time on the board. '), h('button.link', { onclick: () => window.clubMember && window.clubMember.signIn() }, _('Σύνδεση', 'Sign in')));
+const boardPlace = (n) => _(`${n}η θέση`, `No. ${n}`), boardGuests = () => !!window.clubBoard && window.clubBoard.guests === true && !(window.clubMember && window.clubMember.in),
+  boardSignIn = () => (boardGuests() ? h('p.fine', _('Τρέχεις ως επισκέπτης και ο χρόνος σου μετράει. Για να φαίνεται και το όνομά σου, γράψου στο Claude Club. ', 'You race as a guest and your time counts. To show your name too, join the Claude Club. '), boardJoin(_('Εγγραφή ή σύνδεση', 'Join or sign in'))) : h('p.fine', _('Για να μπει ο χρόνος σου, συνδέσου στο Claude Club. ', 'Sign in to the Claude Club to get your time on the board. '), boardJoin(_('Σύνδεση', 'Sign in')))), boardJoin = (t) => h('button.link', { onclick: () => window.clubMember && window.clubMember.signIn() }, t);
 /* What the Club's page shows while somebody runs: the track, how far the lap is, the last lap. still: the game is paused */
 function boardNews(still, off) { const C = window.clubBoard, j = live.j, r = live.R && live.R.run; if (!C) return; if (r && j && j.board) C.on({ track: j.track, rev: j.rev, t: Math.max(0, (r.n - r.from) / 120 - (off || 0)), last: r.laps.length ? r.laps[r.laps.length - 1] : 0, still: !!still }); }
 const boardOff = () => { if (window.clubBoard) window.clubBoard.off(); };
@@ -11034,7 +11036,9 @@ function boardLap(n) {
   say(`${_('Καλύτερος', 'Best')} ${t}`, true, 2); Sound.good(3); if (C) C.lap({ v: BOARD.v, track: j.track, rev: j.rev, steps: lap, n: r.n, hands: r.text });
 }
 /* The line under the laps at the end: the place, once the server has driven the run too */
-function boardNote(j) { const m = boardMine(j), p = !window.clubMember || !window.clubMember.in ? boardSignIn() : h('p', { role: 'status' }, m ? `Leaderboards: ${boardPlace(m.place)}, ${clock(m.steps / 120)}` : ''); live.note = p; return p; }
+function boardNote(j) {
+  const m = boardMine(j), inside = !!window.clubMember && window.clubMember.in, line = () => h('p', { role: 'status' }, m ? `Leaderboards: ${boardPlace(m.place)}, ${clock(m.steps / 120)}` : ''), p = inside ? line() : boardGuests() ? h('div', line(), boardSignIn()) : boardSignIn(); live.note = p; return p;
+}
 /* «Τρέξε εδώ» on the Club's page: the track opens at once from the menu and from a time trial, which ends there with what it earned; a race goes on first */
 function boardWant() { const C = window.clubBoard, w = C && C.want; if (!w || live.mode !== 'menu' || !TRACKS.some((t) => t.id === w.track)) return; if (NET.room) { toast(_('Είσαι σε δωμάτιο με άλλους. Η πίστα ανοίγει μόλις βγεις.', 'You are in a room with others. The track opens as soon as you leave it.')); return; } C.want = null; closeAll(); trialSetup(w.track, w); }
 window.addEventListener('clubboard', (e) => {
