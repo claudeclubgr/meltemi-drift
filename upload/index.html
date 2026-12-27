@@ -20,7 +20,7 @@
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);overscroll-behavior:none}
 body{position:fixed;inset:0;font:600 17px/1.3 "Sofia SC","Arial Narrow",Arial,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:none}
-#view{position:absolute;inset:0;outline:0;touch-action:none}#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .35s}#view canvas.wait{opacity:0;transition:none}
+#view{position:absolute;inset:0;outline:0;touch-action:none}#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .35s}#view canvas.wait{opacity:0;transition:none}#view.turn canvas{opacity:0}
 button{font:inherit;color:inherit;border:0;border-radius:10px;padding:0 16px;min-height:44px;background:var(--sand);cursor:pointer;touch-action:manipulation;text-align:center}
 button:hover{filter:brightness(1.05)}button:active{transform:translateY(2px)}
 button:disabled{cursor:default;transform:none;filter:none}
@@ -12396,8 +12396,60 @@ const Joy = (() => {
   return Object.assign(J, { poll, hands, rumble, name, help, teach, there: () => J.id != null });
 })();
 
+/* ---------- tour: the race behind the home screen. It goes from road to road, its drivers take the corners sideways, and the Club's page can ask for one road (Leaderboards). ---------- */
+
+/* A driver who shows off: the line of drive() in core.js, but whoever comes fast enough into a corner pulls the hand brake and holds the slide with the throttle. Not for races that count. */
+const SHOW = { bend: 0.002, from: 200, near: 0.17, wide: [0.4, 0.62], edge: 30, fast: 0.9 };   // bend: how sharp a corner is worth it, from: how fast, near: seconds ahead, wide: how far the tail hangs out, edge: road that must be left beside the car, fast: up to which part of the speed the corner allows it keeps the throttle down
+function showOff(R, c, dt) {
+  const T = R.T, I = c.inp; drive(R, c, dt); const at = (u) => Math.abs(T.kap[Math.floor((((c.s + u) % T.len) + T.len) % T.len / T.ds) % T.N]), v = c.speed, slip = Math.abs(c.slip), here = Math.max(at(v * SHOW.near), at(v * SHOW.near * 1.6)), room = T.hw[c.idx] - Math.abs(c.off); if (c.show == null) c.show = lerp(SHOW.wide[0], SHOW.wide[1], R.rnd());
+  c.sway = here > SHOW.bend && v > (c.sway ? SHOW.from * 0.8 : SHOW.from) && room > (c.sway ? SHOW.edge * 0.5 : SHOW.edge) && c.spawnSafe <= 0;
+  if (!c.sway) { I.hand = false; return; } const lim = T.vmax[Math.floor(((c.s + v * 0.12) % T.len) / T.ds) % T.N]; I.nitro = false; I.hand = slip < c.show; if (I.hand && v < lim * SHOW.fast) { I.gas = 1; I.brake = 0; }
+}
+/* Six cars that drive for the eyes only, already under way */
+function demoRace(T, o) {
+  const cars = picks(CARS.filter((c) => !c.ch || inAthens()), 6, o.seed), skill = cars.map((c, i) => 0.95 - i * 0.02), R = makeRace(T, { bots: cars.map((c, i) => ({ spec: specAt(c, 230), skill: skill[i] })), demo: true, seed: o.seed, band: 0, night: !!o.night }), go = R.step;
+  R.cars.forEach((c, i) => { c.bot = false; c.skill = skill[i]; c.spec.top *= skill[i]; }); R.assist = 0; R.step = (dt) => { for (const c of R.cars) showOff(R, c, dt); go(dt); }; if (!o.cold) runIn(R, 700); return R;
+}
+function runIn(R, n) { for (let k = 0; k < n; k++) R.step(STEP); for (const c of R.cars) c.ev.length = 0; }
+
+/* The next road grows a few milliseconds at a time beside the one that is shown, then the picture turns dark for a moment and they change places.
+   On the Club's page somebody looks at the Leaderboard of a track: window.clubBoard.look = {track, rev} and the event clubboard with {k: 'look'}. That road comes at once and stays for a while; look = null lets the tour go on. */
+const Tour = {
+  STAY: 22, HOLD: 60, DARK: 0.36, t: 0, off: 0, next: null, queue: [], look: null,
+  /* Where it goes: one road from every region in a mixed order, and in the next round perhaps another one of its three (Τάσο: one from each is enough). Athens only for who has been there */
+  pick() {
+    const at = (id) => Math.floor(TRACKS.findIndex((t) => t.id === id) / 3), here = at(live.R.T.def.id); if (!this.queue.length) { const n = inAthens() ? REGIONS.length : HOME_N; this.queue = picks(Array.from({ length: n }, (_, r) => r), n, (Math.random() * 1e9) | 0).filter((r) => r !== here); }
+    if (this.queue[0] === here) this.queue.shift(); if (!this.queue.length) return this.pick(); return { track: TRACKS[this.queue.shift() * 3 + Math.floor(Math.random() * 3)].id, rev: false };
+  },
+  /* What the Club's page asked for, unless it is there already */
+  ask() {
+    const C = window.clubBoard, w = C && C.look; if (!w || !TRACKS.some((t) => t.id === w.track)) { if (this.look) { this.look = null; this.t = Math.min(this.t, this.STAY - 4); if (this.next && this.next.asked) this.drop(); } return; }
+    this.look = { track: w.track, rev: !!w.rev }; if (this.shows(this.look)) { this.drop(); this.t = this.STAY - this.HOLD; } else if (this.next && !(this.next.track === w.track && this.next.rev === this.look.rev)) this.drop();
+  },
+  shows(q) { const T = live.R && live.R.T; return !!T && !!live.R.demo && T.def.id === q.track && !!T.rev === q.rev; },
+  drop() { const n = this.next; this.next = null; this.shade(false); if (n && n.w && n.w !== world) March.toss(n.w); },
+  shade(on) { this.off = on ? this.DARK : 0; $('view').classList.toggle('turn', on); },
+  /* Every frame of the home screen. busy: a window lies over it */
+  step(dt, busy) {
+    if (view.lost) return; if (!busy || this.off) this.t += dt; const want = this.look && !this.shows(this.look); if (this.off && (this.off -= dt) <= 0) { this.change(); return; } if (this.off || busy || !baked) return;
+    if (!this.next && (want || this.t > this.STAY - 10)) this.next = Object.assign({ asked: want, R: null, w: null, ran: 0, ok: false }, want ? this.look : this.pick());
+    const n = this.next; if (!n) return; if (!this.grow(n, n.asked ? 12 : 5)) return; if (n.asked || this.t >= this.STAY) this.shade(true);
+  },
+  /* One small piece of work; true when all is there */
+  grow(n, ms) {
+    if (!n.R) { const seed = (Math.random() * 1e6) | 0; n.R = demoRace(roadOf(n.track, n.rev), { seed, cold: true, night: !n.asked && seed % 5 === 0 && !THEMES[trackBy(n.track).theme].dark }); dress(n.R); return false; }
+    if (n.ran < 700) { runIn(n.R, 50); n.ran += 50; return false; }
+    if (n.w && (n.w.size !== sizeOf() || (n.w.land && n.w.land.gl !== view.gl))) { March.toss(n.w); n.w = null; n.ok = false; } if (!n.w) { n.w = new World(n.R.T, true); n.w.size = sizeOf(); return false; }
+    if (!n.ok) n.ok = view.three ? draws(() => view.brew(n.w, ms) && Object.values(view.tools(n.w.land.L)).every((q) => !q.done || q.done())) === true : n.w.grow(ms); return n.ok;   // the card's programs for that place too, or the picture would stop while they are made
+  },
+  change() {
+    const n = this.next, old = world; this.next = null; this.shade(false); if (!n || !n.ok || n.w.size !== sizeOf() || (view.three && (!n.w.land || n.w.land.gl !== view.gl))) { if (n && n.w) March.toss(n.w); return; }
+    live.R = n.R; world = n.w; view.passOn(world); if (old && old !== world) old.free(); baked = view.three; world.lamps = 'go'; view.parts.length = 0; aim(); view.follow(live.R.me, 0, true, way()); this.t = n.asked ? this.STAY - this.HOLD : 0;
+  },
+};
+
 /* ---------- main: the flow of a race, input, what is shown while driving ---------- */
-const VERSION = '4.3.0';
+const VERSION = '4.4.0';
 const touch = matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches);
 document.body.classList.toggle('touch', touch); readSave();
 /* The picture of the race: real 3D (view3.js), or the simple one from above (view.js) where the device cannot do it, does it too slowly, or the player wants that */
@@ -12432,10 +12484,11 @@ function useWorld(T) {
 /* What lies beside the road depends on the place */
 function dress(R) { const list = THEMES[R.T.def.theme].props; for (const p of R.props) if (!p.kind) p.kind = list[p.v % list.length]; }
 
+/* The race behind the home screen: on the road of the last race, or on the one that comes next in the career. Then the tour goes on (tour.js) */
 function demo() {
-  const n = nextEvent(), J = live.j && !live.R.mar ? live.j : null, id = J ? J.track : n ? REGIONS[n[0]].events[n[1]][1] : 'faros', T = J ? live.R.T : roadOf(id, false), R0 = rng((Date.now() / 1000) | 0), cars = picks(CARS.filter((c) => !c.ch || inAthens()), 6, Math.floor(R0() * 1e9));
-  const R = makeRace(T, { bots: cars.map((c, i) => ({ spec: specAt(c, 230), skill: 0.95 - i * 0.02 })), demo: true, seed: Math.floor(R0() * 1e6), band: 0, night: R0() < 0.2 && !THEMES[T.def.theme].dark });
-  dress(R); live.R = R; live.j = null; for (let k = 0; k < 700; k++) R.step(STEP); for (const c of R.cars) c.ev.length = 0; useWorld(T); world.lamps = 'go'; aim(); view.follow(R.me, 0, true, way());
+  Tour.ask(); const n = nextEvent(), J = live.j && !live.R.mar ? live.j : null, L = Tour.look, id = J ? J.track : n ? REGIONS[n[0]].events[n[1]][1] : 'faros', T = L ? roadOf(L.track, L.rev) : J ? live.R.T : roadOf(id, false), seed = (Math.random() * 1e6) | 0;
+  const R = demoRace(T, { seed, night: !L && seed % 5 === 0 && !THEMES[T.def.theme].dark });
+  dress(R); live.R = R; live.j = null; useWorld(T); world.lamps = 'go'; aim(); view.follow(R.me, 0, true, way()); Tour.drop(); Tour.t = L ? Tour.STAY - Tour.HOLD : 0;
 }
 function showMenu(tab) {
   const s = live.mode; live.mode = 'menu'; boardOff(); closeAll(); $('app').hidden = false; $('hud').hidden = $('pad').hidden = $('netbar').hidden = true; $('count').textContent = ''; $('say').className = ''; $('coach').hidden = true; document.body.classList.remove('racing', 'low'); marathonClear();
@@ -12675,8 +12728,11 @@ function step(dt, raw) {
   netFrame(raw || dt); if ((m === 'race' || m === 'count') && live.R === R && live.mode !== 'menu') { hud(); coach(); makeRoom(); }
   if ((m === 'menu' || m === 'end') && (ticks += dt) > 0.5) { ticks = 0; for (const e of document.querySelectorAll('.tick')) if (e.tick) e.textContent = e.tick(); }
   if (m === 'menu' && (second += dt) > 1) { second = 0; if (refresh()) paint(); if (ui.tab === 'home' && NET.state === 'off' && (live.ask = (live.ask || 0) + 1) % 20 === 0) lookOnline(); const f = freeIn(); if (live.freeWas && !f) paint(); live.freeWas = f > 0; }
+  if (m === 'menu' && run) Tour.step(dt, sheets.length > 0); else if (Tour.next && m !== 'menu') Tour.drop();
   Sound.frame(live.R, m === 'race' || m === 'count'); Music.tick(); return run;
 }
+/* The Club's page shows the Leaderboard of a track: its road comes behind the home screen */
+window.addEventListener('clubboard', (e) => { if (e.detail && e.detail.k === 'look') { Tour.ask(); if (Tour.look && live.mode === 'menu' && ui.tab !== 'home' && !sheets.length && !$('app').hidden) { ui.tab = 'home'; paint(); } } });
 function pop(t, cls) {
   const e = $('count'), first = !e.textContent; e.textContent = t; e.className = '';
   if (first && view.at) { const b = carSpot(), gap = (at) => { e.dataset.at = at; const r = e.getBoundingClientRect(), m = r.height * 0.14; return Math.max(r.top + m - b.y - b.r, b.y - b.r - r.bottom + m, Math.abs(b.x - innerWidth / 2) - b.r - r.height * 0.4); }, low = gap('down'); if (low >= 0 || gap('up') < low) e.dataset.at = 'down'; }   // below the car, or above it
