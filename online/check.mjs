@@ -1,6 +1,6 @@
 // Meltemi Drift, the check of the Leaderboards. It drives a run again from the list of what the hands did (boardRun in game.mjs) and says which laps it holds.
 // It keeps nothing, writes no files, calls nobody and is never open to the internet: the Claude Club's own server asks it, on the same machine.
-//   node check.mjs --port 8331 --follow <link>        POST /check {v, track, rev, n, hands} -> {ok, v, laps}, laps in steps of 1/120 of a second
+//   node check.mjs --port 8331 --follow <link>        POST /check {v, track, rev, n, hands} -> {ok, v, laps, drift}, laps in steps of 1/120 of a second, drift: the drift points of each of them
 //   node check.mjs --tracks                           prints the tracks (names and outlines) for the Club's page and stops
 import { createServer } from 'node:http';
 import { realpathSync } from 'node:fs';
@@ -29,7 +29,7 @@ const web = createServer((req, res) => {
   req.on('end', () => {
     if (size > MOST) return; let m = null; try { m = JSON.parse(Buffer.concat(parts).toString()); } catch (e) { /* no run */ } if (!m || typeof m !== 'object') { say(400, { ok: false }); return; } if (m.v !== BOARD.v) { say(409, { ok: false, v: BOARD.v }); return; }
     const at = performance.now(); let laps = null; try { laps = boardPlay(m.track, m.rev === true, m.n, m.hands); } catch (e) { log('fault', e && e.stack); }
-    log(`${typeof m.track === 'string' ? m.track.replace(/[^a-z]/g, '').slice(0, 20) : '?'}, ${laps ? laps.length + ' laps' : 'refused'}, ${Math.round(performance.now() - at)} ms`); say(200, { ok: !!laps, v: BOARD.v, laps: laps || [] });
+    log(`${typeof m.track === 'string' ? m.track.replace(/[^a-z]/g, '').slice(0, 20) : '?'}, ${laps ? laps.length + ' laps' : 'refused'}, ${Math.round(performance.now() - at)} ms`); say(200, { ok: !!laps, v: BOARD.v, laps: laps || [], drift: (laps && laps.drift) || [] });
   });
 });
 web.requestTimeout = 10000; web.headersTimeout = 5000; web.maxConnections = 20;

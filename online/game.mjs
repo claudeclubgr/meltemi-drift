@@ -938,8 +938,8 @@ function resetCar(T, c) {
 const TOP = 560, ACC = 430;
 /* The throttle released: how much more the wheels turn the car and hold it (times lift of the car) */
 const FREE = { turn: 0.29, hold: 0.34 };
-/* A slide. hand, free, gas: how fast the tyres stop it with the handbrake, without and with throttle. wide: the angle it goes to with straight steering in these three cases, in radians, most: never wider. pull: how eagerly it goes there, lazy: how much of that is left while the throttle is held and the hands are straight. */
-const SLIDE = { hand: 2.3, free: 5.5, gas: 3.2, wide: [0.42, 0.02, 0.1], most: 0.95, pull: 9, lazy: 0.35 };
+/* A slide. hand, free, gas: how fast the tyres stop it with the handbrake, without and with throttle, cut: with the handbrake and no throttle: the tail comes out, but the weight is in front and the nose pulls the car round the corner. wide: the angle it goes to with straight steering in these cases, in radians, most: never wider. pull: how eagerly it goes there, lazy: how much of that is left while the throttle is held and the hands are straight. */
+const SLIDE = { hand: 2.3, free: 5.5, gas: 3.2, cut: 4.8, wide: [0.42, 0.02, 0.1, 0.34], most: 0.95, pull: 9, lazy: 0.35 };
 
 function stepCar(R, c, dt) {
   const T = R.T, I = c.inp, sp = c.spec, ca = EXACT.cos(c.a), sa = EXACT.sin(c.a), hw = T.hw[c.idx];
@@ -971,8 +971,9 @@ function stepCar(R, c, dt) {
   if (I.brake > 0) vf -= (vf > 5 ? 820 * (sp.brake || 1) : vf > -170 ? 300 : 0) * I.brake * dt * (0.4 + 0.6 * R.wet);
   if (vf > top) vf -= (vf - top) * (c.offroad ? 3.2 : 1.1) * dt;
   const free = I.gas > 0 ? 0 : 1;   // the foot is off the throttle: the engine holds the car back, its weight goes to the front wheels and they bite
-  vf -= vf * ((free ? (c.drifting ? 0.34 : 0.62) : 0.04) + drag) * dt;
-  if (I.hand && vf > 60) vf -= 150 * dt;
+  // In a slide the car loses speed along its way and not along its nose. Taken from the nose alone, the rest pushes the car sideways out of the corner: this is what sent it straight on into the wall until 4.4.0.
+  const cut = I.hand && free, slow = ((free ? (c.drifting ? 0.34 : 0.62) : 0.04) + drag) * dt, pull = I.hand && vf > 60 ? (cut && c.drifting ? 60 : 150) * dt : 0;
+  if (c.drifting && I.hand) { const k = Math.max(0, 1 - slow - pull / Math.max(speed, 60)); vf *= k; vl *= k; } else { vf -= vf * slow; if (pull) vf -= pull; }
 
   // Slip angle: how far the car points away from where it is going
   const slip = speed > 40 ? EXACT.atan2(-vl, Math.abs(vf)) : 0;   // >0: nose turned right of travel
@@ -983,7 +984,7 @@ function stepCar(R, c, dt) {
 
   // Tyres: how fast they stop the car from going sideways. Without throttle they hold better; in a slide the throttle decides how much they let go.
   const surf = grip0 * (c.offroad ? 0.7 + 0.25 * rough : 1), lift = sp.lift || 1, tail = sp.tail || 1;
-  const grip = (c.drifting ? (I.hand ? SLIDE.hand : free ? SLIDE.free : SLIDE.gas / (0.6 + 0.4 * tail)) / sp.slide : 8.5 * (sp.hold || 1) * (1 + FREE.hold * free * lift)) * surf;
+  const grip = (c.drifting ? (cut ? SLIDE.cut : I.hand ? SLIDE.hand : free ? SLIDE.free : SLIDE.gas / (0.6 + 0.4 * tail)) / sp.slide : 8.5 * (sp.hold || 1) * (1 + FREE.hold * free * lift)) * surf;
 
   // Steering
   const g = clamp(Math.abs(vf) / 150, 0, 1) * (1 - 0.3 * clamp(speed / 700, 0, 1));
@@ -991,7 +992,7 @@ function stepCar(R, c, dt) {
   if (c.drifting && vf > 0) {
     // In a slide the hands and the foot choose how far the tail hangs out, and the car goes there and stays there: throttle and steering into the bend open the angle, lifting off and steering against it close it.
     if (Math.abs(slip) > 0.1) c.side = Math.sign(slip); else if (I.hand && Math.abs(I.steer) > 0.25) c.side = Math.sign(I.steer); else if (!c.side) c.side = Math.sign(slip) || 1;
-    const into = I.steer * c.side, wide = (I.hand ? SLIDE.wide[0] : free ? SLIDE.wide[1] : SLIDE.wide[2]) + into * (into < 0 ? 0.5 : I.hand ? 0.4 : free ? 0.2 : 0.56 * (0.5 + 0.5 * tail));
+    const into = I.steer * c.side, wide = (cut ? SLIDE.wide[3] : I.hand ? SLIDE.wide[0] : free ? SLIDE.wide[1] : SLIDE.wide[2]) + into * (into < 0 ? 0.5 : I.hand ? 0.4 : free ? 0.2 : 0.56 * (0.5 + 0.5 * tail));
     const round = grip * 0.5 * EXACT.sin(2 * slip);   // how fast the way of the car itself bends
     const lazy = !free && !I.hand && into >= 0 && wide < as ? SLIDE.lazy / tail : 1;   // with throttle and straight hands it closes by itself, but slowly
     turn = clamp(round + (clamp(wide, -0.1, SLIDE.most) * c.side - slip) * SLIDE.pull * lazy * (0.5 + 0.5 * sp.turn), -3.4, 3.4) * clamp(speed / 170, 0, 1);
@@ -1268,11 +1269,11 @@ function masterRun(T, spec, skill, laps) {
 /* ---- a lap for the board: one time everybody can be compared by ----
    The same car for everybody, alone on a dry road. The game writes down what the hands do, sixty times a second, and the server drives the same run again from that list
    and reads the times itself: a time that nobody drove never gets in. Every change that can give another lap (roads, cars, driving) needs the next number in v. */
-const BOARD = { v: 2, car: 'maistros', power: 230, steps: 120 * 900 };   // steps: a run is written down for fifteen minutes
+const BOARD = { v: 3, car: 'maistros', power: 230, steps: 120 * 900, pace: 200 };   // steps: a run is written down for fifteen minutes. pace: a lap slower than this on average, in points a second, brings no drift points: circles on one spot are not a lap
 const BOARD_ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 function boardRun(T) {
   const R = makeRace(T, { me: specAt(carBy(BOARD.car), BOARD.power), mode: 'trial', laps: 1e9, seed: 1 }), I = R.me.inp, plain = R.step;
-  const run = { R, n: 0, laps: [], from: 0, text: '', was: -1, at: 0, reset: false };   // n: steps driven, laps: in steps, text: the list so far, at: where its last change is
+  const run = { R, n: 0, laps: [], drift: [], scored: 0, from: 0, text: '', was: -1, at: 0, reset: false };   // n: steps driven, laps: in steps, drift: the points of each lap (a slide counts for the lap in which it ends), text: the list so far, at: where its last change is
   // The hands as one number: steering in 127 positions, then gas, brake, handbrake, nitro and «put me back on the road»
   run.hands = () => (Math.round(clamp(I.steer, -1, 1) * 63) + 63) * 32 + (I.gas ? 1 : 0) + (I.brake ? 2 : 0) + (I.hand ? 4 : 0) + (I.nitro ? 8 : 0) + (run.reset ? 16 : 0);
   run.step = (hands) => {
@@ -1280,7 +1281,7 @@ function boardRun(T) {
       if (run.n < BOARD.steps) { let d = run.n / 2 - run.at; for (; d > 62; d -= 63) run.text += '_'; run.text += BOARD_ABC[d] + BOARD_ABC[hands >> 6] + BOARD_ABC[hands & 63]; run.at = run.n / 2; } run.was = hands;
     }
     const k = run.was; if (fresh && k & 16) { resetCar(T, R.me); run.reset = false; } I.steer = ((k >> 5) - 63) / 63; I.gas = k & 1; I.brake = k & 2 ? 1 : 0; I.hand = !!(k & 4); I.nitro = !!(k & 8);
-    const lap = R.me.lap; plain(STEP); run.n++; if (R.me.lap > lap) { run.laps.push(run.n - run.from); run.from = run.n; }
+    const lap = R.me.lap; plain(STEP); run.n++; if (R.me.lap > lap) { run.laps.push(run.n - run.from); run.from = run.n; run.drift.push(T.len * 120 < run.laps[run.laps.length - 1] * BOARD.pace ? 0 : R.me.score - run.scored); run.scored = R.me.score; }
   };
   R.run = run; R.step = () => { if (!R.going) return; const steer = I.steer, gas = I.gas, brake = I.brake, hand = I.hand, nitro = I.nitro; run.step(run.hands()); I.steer = steer; I.gas = gas; I.brake = brake; I.hand = hand; I.nitro = nitro; };
   return run;
@@ -1292,7 +1293,7 @@ function boardPlay(track, rev, n, text, see) {
   const wait = () => { while (text[i] === '_') { next += 63; i++; } if (i >= text.length) { next = Infinity; return true; } const d = at(i), a = at(i + 1), b = at(i + 2); if (d < 0 || i + 2 >= text.length || a < 0 || b < 0 || a * 64 + b > 4063) return false; next += d; i++; return true; };
   if (!wait() || next !== 0) return null;
   while (run.n < n) { let k = run.was; if (run.n % 2 === 0 && run.n / 2 === next) { k = at(i) * 64 + at(i + 1); i += 2; if (!wait()) return null; } run.step(k); run.R.me.ev.length = 0; if (see && see(run)) return run.laps; }
-  return next === Infinity || next * 2 >= n ? run.laps : null;
+  if (!(next === Infinity || next * 2 >= n)) return null; run.laps.drift = run.drift; return run.laps;
 }
 
 
@@ -1904,41 +1905,42 @@ const PARTS = ['engine', 'turbo', 'tyres', 'nitro', 'springs'];   // one part fo
 const PART_STEP = 4, PART_MAX = 10, TIER_MAX = 5;
 
 /* The character of a car, beside its five numbers. 1 is what a middling car does.
+   hold: how well its tyres hold sideways before they let go (1 when left out).
    turn: how much it turns for the same steering, bite: how quickly it answers, lift: how much more it turns in when the throttle is released, tail: how much the throttle opens a slide, slide: how freely it slides, brake: how hard it brakes.
    even: makes up for all that in top speed and acceleration, so that two cars with the same power are equally fast over a lap (test/ways.js). feel: what the garage says about it. */
 const WAYS = {
   maistros: { turn: 1, bite: 1, lift: 1, tail: 1, slide: 1, brake: 1, feel: ['Ήρεμο και προβλέψιμο. Κάνει ό,τι του πεις.', 'Calm and predictable. It does as it is told.'] },
-  sirokos: { turn: 0.98, bite: 0.9, lift: 1.15, tail: 1.2, slide: 1.08, brake: 0.95, feel: ['Πετάει στην ευθεία. Με γκάζι η ουρά ανοίγει εύκολα.', 'Flies on the straight. Throttle opens the tail easily.'] },
-  graigos: { turn: 1.05, bite: 1.2, lift: 1.1, tail: 0.85, slide: 0.95, brake: 1.1, feel: ['Φεύγει σαν σφεντόνα και κρατιέται στη στροφή.', 'Leaves like a slingshot and holds on in the corner.'] },
-  trikyklo: { turn: 1.14, bite: 1.35, lift: 1.35, tail: 1.15, slide: 1.2, brake: 0.8, feel: ['Στρίβει στο λεπτό, γλιστράει με το παραμικρό, φρενάρει αργά.', 'Turns at once, slides at anything, brakes late.'] },
-  karveli: { turn: 0.96, bite: 0.76, lift: 0.85, tail: 0.95, slide: 1.12, brake: 0.82, feel: ['Βαρύ μπροστά. Στρίψε νωρίς και μην το πιέζεις στο φρένο.', 'Heavy in front. Turn early and do not ask much of the brakes.'] },
-  moulari: { turn: 0.96, bite: 0.8, lift: 0.95, tail: 1.05, slide: 1, brake: 0.88, feel: ['Αργεί να στρίψει, αλλά στο χώμα δεν χάνει βήμα.', 'Slow to turn, but on dirt it never misses a step.'] },
-  tarifas: { turn: 1.05, bite: 1.1, lift: 1.1, tail: 0.95, slide: 0.95, brake: 1.25, feel: ['Τα πιο δυνατά φρένα της γειτονιάς. Φρενάρει τελευταίος.', 'The strongest brakes in the neighbourhood. Brakes last.'] },
-  achinos: { turn: 1.07, bite: 1.25, lift: 1.25, tail: 1.2, slide: 1.2, brake: 0.9, feel: ['Νευρικό και παιχνιδιάρικο, κάνει κύκλους γύρω από τη στροφή.', 'Nervous and playful, dances around the corner.'] },
-  pagotini: { turn: 0.955, bite: 0.72, lift: 0.8, tail: 0.9, slide: 1.18, brake: 0.8, feel: ['Ταλαντεύεται σαν παγωτό. Το νίτρο του όμως δεν τελειώνει.', 'Sways like a scoop. But its nitro never ends.'] },
-  levantes: { turn: 0.97, bite: 0.95, lift: 1.2, tail: 1.3, slide: 1.15, brake: 0.92, feel: ['Πισωκίνητο της παλιάς σχολής: το γκάζι στρίβει κι αυτό.', 'Old-school rear drive: the throttle steers too.'] },
-  tzitziki: { turn: 1.13, bite: 1.5, lift: 1.1, tail: 0.65, slide: 0.85, brake: 1.15, feel: ['Αλλάζει κατεύθυνση αμέσως και σχεδόν δεν γλιστράει.', 'Changes direction at once and hardly slides.'] },
-  pounentes: { turn: 0.96, bite: 0.85, lift: 0.95, tail: 1, slide: 1, brake: 1.1, feel: ['Σταθερό στις μεγάλες ταχύτητες, θέλει χώρο για να στρίψει.', 'Steady at high speed, needs room to turn.'] },
-  tramountana: { turn: 1, bite: 0.95, lift: 1, tail: 0.75, slide: 0.95, brake: 1, feel: ['Τετρακίνηση: όσο γκάζι κι αν δώσεις, δεν φεύγει.', 'Four-wheel drive: give it all the throttle, it stays put.'] },
-  giagia: { turn: 1.08, bite: 1.25, lift: 1.3, tail: 1.15, slide: 1.12, brake: 0.95, feel: ['Μόλις αφήσεις το γκάζι βουτάει στη στροφή.', 'Lift off and it dives into the corner.'] },
-  agoni: { turn: 0.93, bite: 0.62, lift: 0.7, tail: 0.95, slide: 1.25, brake: 0.75, feel: ['Λεωφορείο. Σκέψου τη στροφή δύο φορές πριν έρθει.', 'A bus. Think of the corner twice before it comes.'] },
-  keravnos: { turn: 0.95, bite: 0.85, lift: 1.1, tail: 1.5, slide: 1.25, brake: 0.88, feel: ['Όσο πατάς γκάζι, τόσο πάει με το πλάι.', 'The more throttle, the more sideways.'] },
-  argo: { turn: 1.05, bite: 1.15, lift: 1, tail: 1, slide: 1, brake: 1.15, feel: ['Ακριβές σαν πυξίδα, με δυνατά φρένα.', 'Precise as a compass, with strong brakes.'] },
-  pigasos: { turn: 1.08, bite: 1.35, lift: 1.15, tail: 0.8, slide: 0.95, brake: 1.25, feel: ['Ανάλαφρο, στρίβει με τη σκέψη και σταματάει αμέσως.', 'Light, turns at a thought and stops at once.'] },
-  faethon: { turn: 1.02, bite: 1.1, lift: 1.3, tail: 1.4, slide: 1.18, brake: 1.1, feel: ['Γρήγορο και άγριο. Με πολύ γκάζι σε γυρίζει.', 'Fast and wild. Too much throttle and it comes around.'] },
-  talos: { turn: 0.945, bite: 0.72, lift: 0.8, tail: 0.85, slide: 0.88, brake: 0.95, feel: ['Βαρύς και κολλημένος στον δρόμο. Δεν τον κουνάει κανείς.', 'Heavy and glued to the road. Nobody moves him.'] },
-  niki: { turn: 1.05, bite: 1.2, lift: 1.1, tail: 0.95, slide: 1, brake: 1.15, feel: ['Κοφτερή παντού, με μεγάλη τελική.', 'Sharp everywhere, with a high top speed.'] },
-  periptero: { turn: 0.955, bite: 0.72, lift: 0.85, tail: 1.05, slide: 1.18, brake: 0.82, feel: ['Ψηλό και βαρύ, γέρνει και γλιστράει στις στροφές.', 'Tall and heavy, leans and slides in the corners.'] },
-  batis: { turn: 1.02, bite: 1, lift: 1.2, tail: 1.2, slide: 1.1, brake: 0.95, feel: ['Χαλαρό και γλιστερό, για μεγάλες ανοιχτές στροφές.', 'Loose and slippery, for long open corners.'] },
-  kourelou: { turn: 1, bite: 0.9, lift: 1.2, tail: 1.1, slide: 1.12, brake: 0.85, feel: ['Κάθε κομμάτι τραβάει αλλού, αλλά το drift του είναι χαρά.', 'Every piece pulls its own way, but it drifts with joy.'] },
-  penteli: { turn: 0.92, bite: 0.6, lift: 0.65, tail: 0.8, slide: 0.82, brake: 0.72, feel: ['Τέσσερις τόνοι. Φρέναρε από το προηγούμενο δημοτικό διαμέρισμα.', 'Four tons. Start braking one district earlier.'] },
-  glafka: { turn: 1.04, bite: 1.1, lift: 1.05, tail: 0.9, slide: 0.92, brake: 1.12, feel: ['Κρατιέται αθόρυβα στη γραμμή της, νύχτα και μέρα.', 'Holds its line in silence, night and day.'] },
-  laterna: { turn: 1.06, bite: 1.05, lift: 1.2, tail: 1.15, slide: 1.12, brake: 0.92, feel: ['Χορεύει στις στροφές, αρκεί να της αφήσεις το γκάζι.', 'Dances in the corners, if you ease the throttle.'] },
-  katapeltis: { turn: 0.94, bite: 0.68, lift: 0.8, tail: 0.85, slide: 0.88, brake: 0.9, feel: ['Στρίβει αργά και γλιστράει λίγο. Σπρώχνει πολύ.', 'Turns slowly, slides little, shoves a lot.'] },
+  sirokos: { hold: 0.94, turn: 0.965, bite: 0.858, lift: 1.251, tail: 1.315, slide: 1.14, brake: 0.928, feel: ['Πετάει στην ευθεία. Με γκάζι η ουρά ανοίγει εύκολα.', 'Flies on the straight. Throttle opens the tail easily.'] },
+  graigos: { hold: 1.1, turn: 1.089, bite: 1.303, lift: 1.165, tail: 0.784, slide: 0.916, brake: 1.148, feel: ['Φεύγει σαν σφεντόνα και κρατιέται στη στροφή.', 'Leaves like a slingshot and holds on in the corner.'] },
+  trikyklo: { hold: 0.88, turn: 1.258, bite: 1.545, lift: 1.616, tail: 1.233, slide: 1.363, brake: 0.724, feel: ['Στρίβει στο λεπτό, γλιστράει με το παραμικρό, φρενάρει αργά.', 'Turns at once, slides at anything, brakes late.'] },
+  karveli: { hold: 0.93, turn: 0.931, bite: 0.672, lift: 0.771, tail: 0.926, slide: 1.212, brake: 0.75, feel: ['Βαρύ μπροστά. Στρίψε νωρίς και μην το πιέζεις στο φρένο.', 'Heavy in front. Turn early and do not ask much of the brakes.'] },
+  moulari: { hold: 0.96, turn: 0.931, bite: 0.724, lift: 0.921, tail: 1.076, slide: 1, brake: 0.831, feel: ['Αργεί να στρίψει, αλλά στο χώμα δεν χάνει βήμα.', 'Slow to turn, but on dirt it never misses a step.'] },
+  tarifas: { hold: 1.05, turn: 1.089, bite: 1.148, lift: 1.165, tail: 0.926, slide: 0.916, brake: 1.382, feel: ['Τα πιο δυνατά φρένα της γειτονιάς. Φρενάρει τελευταίος.', 'The strongest brakes in the neighbourhood. Brakes last.'] },
+  achinos: { hold: 0.87, turn: 1.126, bite: 1.382, lift: 1.429, tail: 1.315, slide: 1.363, brake: 0.858, feel: ['Νευρικό και παιχνιδιάρικο, κάνει κύκλους γύρω από τη στροφή.', 'Nervous and playful, dances around the corner.'] },
+  pagotini: { hold: 0.9, turn: 0.923, bite: 0.621, lift: 0.7, tail: 0.854, slide: 1.325, brake: 0.724, feel: ['Ταλαντεύεται σαν παγωτό. Το νίτρο του όμως δεν τελειώνει.', 'Sways like a scoop. But its nitro never ends.'] },
+  levantes: { hold: 0.88, turn: 0.948, bite: 0.928, lift: 1.339, tail: 1.482, slide: 1.268, brake: 0.886, feel: ['Πισωκίνητο της παλιάς σχολής: το γκάζι στρίβει κι αυτό.', 'Old-school rear drive: the throttle steers too.'] },
+  tzitziki: { hold: 1.24, turn: 1.238, bite: 1.8, lift: 1.165, tail: 0.524, slide: 0.759, brake: 1.225, feel: ['Αλλάζει κατεύθυνση αμέσως και σχεδόν δεν γλιστράει.', 'Changes direction at once and hardly slides.'] },
+  pounentes: { hold: 1.04, turn: 0.931, bite: 0.79, lift: 0.921, tail: 1, slide: 1, brake: 1.148, feel: ['Σταθερό στις μεγάλες ταχύτητες, θέλει χώρο για να στρίψει.', 'Steady at high speed, needs room to turn.'] },
+  tramountana: { hold: 1.22, turn: 1, bite: 0.928, lift: 1, tail: 0.65, slide: 0.916, brake: 1, feel: ['Τετρακίνηση: όσο γκάζι κι αν δώσεις, δεν φεύγει.', 'Four-wheel drive: give it all the throttle, it stays put.'] },
+  giagia: { hold: 0.95, turn: 1.144, bite: 1.382, lift: 1.522, tail: 1.233, slide: 1.212, brake: 0.928, feel: ['Μόλις αφήσεις το γκάζι βουτάει στη στροφή.', 'Lift off and it dives into the corner.'] },
+  agoni: { hold: 0.93, turn: 0.905, bite: 0.53, lift: 0.565, tail: 0.926, slide: 1.36, brake: 0.659, feel: ['Λεωφορείο. Σκέψου τη στροφή δύο φορές πριν έρθει.', 'A bus. Think of the corner twice before it comes.'] },
+  keravnos: { hold: 0.88, turn: 0.914, bite: 0.79, lift: 1.165, tail: 1.837, slide: 1.461, brake: 0.831, feel: ['Όσο πατάς γκάζι, τόσο πάει με το πλάι.', 'The more throttle, the more sideways.'] },
+  argo: { hold: 1.1, turn: 1.089, bite: 1.225, lift: 1, tail: 1, slide: 1, brake: 1.225, feel: ['Ακριβές σαν πυξίδα, με δυνατά φρένα.', 'Precise as a compass, with strong brakes.'] },
+  pigasos: { hold: 1.1, turn: 1.144, bite: 1.545, lift: 1.251, tail: 0.716, slide: 0.916, brake: 1.382, feel: ['Ανάλαφρο, στρίβει με τη σκέψη και σταματάει αμέσως.', 'Light, turns at a thought and stops at once.'] },
+  faethon: { hold: 0.92, turn: 1.035, bite: 1.148, lift: 1.522, tail: 1.657, slide: 1.325, brake: 1.148, feel: ['Γρήγορο και άγριο. Με πολύ γκάζι σε γυρίζει.', 'Fast and wild. Too much throttle and it comes around.'] },
+  talos: { hold: 1.18, turn: 0.906, bite: 0.621, lift: 0.7, tail: 0.784, slide: 0.805, brake: 0.928, feel: ['Βαρύς και κολλημένος στον δρόμο. Δεν τον κουνάει κανείς.', 'Heavy and glued to the road. Nobody moves him.'] },
+  niki: { hold: 1.06, turn: 1.089, bite: 1.303, lift: 1.165, tail: 0.926, slide: 1, brake: 1.225, feel: ['Κοφτερή παντού, με μεγάλη τελική.', 'Sharp everywhere, with a high top speed.'] },
+  periptero: { hold: 0.9, turn: 0.923, bite: 0.621, lift: 0.771, tail: 1.076, slide: 1.325, brake: 0.75, feel: ['Ψηλό και βαρύ, γέρνει και γλιστράει στις στροφές.', 'Tall and heavy, leans and slides in the corners.'] },
+  batis: { hold: 0.9, turn: 1.035, bite: 1, lift: 1.339, tail: 1.315, slide: 1.176, brake: 0.928, feel: ['Χαλαρό και γλιστερό, για μεγάλες ανοιχτές στροφές.', 'Loose and slippery, for long open corners.'] },
+  kourelou: { hold: 0.9, turn: 1, bite: 0.858, lift: 1.339, tail: 1.154, slide: 1.212, brake: 0.79, feel: ['Κάθε κομμάτι τραβάει αλλού, αλλά το drift του είναι χαρά.', 'Every piece pulls its own way, but it drifts with joy.'] },
+  penteli: { hold: 1.1, turn: 0.9, bite: 0.52, lift: 0.6, tail: 0.716, slide: 0.714, brake: 0.621, feel: ['Τέσσερις τόνοι. Φρέναρε από το προηγούμενο δημοτικό διαμέρισμα.', 'Four tons. Start braking one district earlier.'] },
+  glafka: { hold: 1.12, turn: 1.071, bite: 1.148, lift: 1.081, tail: 0.854, slide: 0.868, brake: 1.179, feel: ['Κρατιέται αθόρυβα στη γραμμή της, νύχτα και μέρα.', 'Holds its line in silence, night and day.'] },
+  laterna: { hold: 0.9, turn: 1.107, bite: 1.073, lift: 1.339, tail: 1.233, slide: 1.212, brake: 0.886, feel: ['Χορεύει στις στροφές, αρκεί να της αφήσεις το γκάζι.', 'Dances in the corners, if you ease the throttle.'] },
+  katapeltis: { hold: 1.05, turn: 0.91, bite: 0.6, lift: 0.7, tail: 0.784, slide: 0.805, brake: 0.858, feel: ['Στρίβει αργά και γλιστράει λίγο. Σπρώχνει πολύ.', 'Turns slowly, slides little, shoves a lot.'] },
 };
-const EVEN = { sirokos: 0.9651, graigos: 1.0016, trikyklo: 0.9882, karveli: 1.0393, moulari: 1.0547, tarifas: 0.962, achinos: 0.994, pagotini: 1.0716, levantes: 0.9663, tzitziki: 0.9551, pounentes: 0.9818, tramountana: 1.0172, giagia: 0.9626, agoni: 1.0659, keravnos: 0.9859, argo: 0.9585, pigasos: 0.9284, faethon: 0.9397, talos: 1.0376, katapeltis: 1.0489, batis: 0.978, periptero: 1.0403, laterna: 0.9902, glafka: 0.9503, penteli: 1.071, kourelou: 0.9998, niki: 0.9427 };   // made by node test/ways.js --write
+const EVEN = { sirokos: 0.9533, graigos: 1.0037, trikyklo: 0.9837, karveli: 1.0744, moulari: 1.0891, tarifas: 0.9413, achinos: 0.9868, pagotini: 1.1311, levantes: 0.9567, tzitziki: 0.939, pounentes: 0.9801, tramountana: 1.0227, giagia: 0.9473, agoni: 1.1586, keravnos: 0.9914, argo: 0.9363, pigasos: 0.8908, faethon: 0.9103, talos: 1.0653, katapeltis: 1.0836, batis: 0.9654, periptero: 1.0813, laterna: 0.9843, glafka: 0.9243, penteli: 1.1129, kourelou: 1, niki: 0.9129 };   // made by node test/ways.js --write
 /* The same for the eyes: four bars, 0 to 1 */
-const WAY_NAMES = [['Στρίψιμο', 'Turning'], ['Απόκριση', 'Response'], ['Γλίστρημα', 'Sliding'], ['Φρένα', 'Brakes']], wayBars = (id) => { const W = WAYS[id] || WAYS.maistros; return [(W.turn - 0.88) / 0.28, (W.bite - 0.45) / 1.1, (W.slide * W.tail - 0.5) / 1.4, (W.brake - 0.62) / 0.68].map((v) => clamp(v, 0.05, 1)); };
+const WAY_NAMES = [['Στρίψιμο', 'Turning'], ['Απόκριση', 'Response'], ['Γλίστρημα', 'Sliding'], ['Φρένα', 'Brakes']], wayBars = (id) => { const W = WAYS[id] || WAYS.maistros; return [(W.turn - 0.82) / 0.46, (W.bite - 0.4) / 1.45, (W.slide * W.tail / (W.hold || 1) - 0.35) / 2.6, (W.brake - 0.58) / 0.85].map((v) => clamp(v, 0.05, 1)); };
 /* How far a number stands above or below the others of the same car: this is what makes a car a sprinter or a cruiser, at every power */
 const leanOf = (st, i) => clamp(st[i] * 5 / st.reduce((a, b) => a + b, 0) - 1, -0.5, 1);
 
@@ -1947,7 +1949,7 @@ function specFrom(car, st, look) {
   const l = look || {}, W = WAYS[car.id] || WAYS.maistros, even = EVEN[car.id] || 1;
   return {
     id: car.id, col: l.col || car.col, trim: l.trim || car.trim, decal: l.decal || '', dcol: l.dcol || '', smoke: l.smoke || '', flame: l.flame || '', slide: W.slide, mass: car.mass, st, bite: W.bite, lift: W.lift, tail: W.tail, brake: W.brake * (0.94 + st[2] * 0.0014),
-    top: (0.95 + st[0] * 0.0017) * (1 + 0.11 * leanOf(st, 0)) * even, acc: (0.85 + st[1] * 0.006) * (1 + 0.32 * leanOf(st, 1)) * even, turn: (0.945 + st[2] * 0.0016) * W.turn, hold: (0.9 + st[2] * 0.004) * (1 + 0.12 * leanOf(st, 2)), tank: 0.85 + st[3] * 0.006, off: clamp(st[4] * 0.007, 0, 0.8),
+    top: (0.95 + st[0] * 0.0017) * (1 + 0.2 * leanOf(st, 0)) * even, acc: (0.85 + st[1] * 0.006) * (1 + 0.55 * leanOf(st, 1)) * even, turn: (0.945 + st[2] * 0.0016) * W.turn, hold: (0.9 + st[2] * 0.004) * (1 + 0.2 * leanOf(st, 2)) * (W.hold || 1), tank: 0.85 + st[3] * 0.006, off: clamp(st[4] * 0.007, 0, 0.8),
   };
 }
 const statsOf = (car, own) => car.st.map((v, i) => v + (own ? own.parts[i] * PART_STEP + (own.tier - 1) * 1.5 : 0));
@@ -2219,7 +2221,7 @@ const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, save.l
 
 /* ---------- wire: what the page and the game server agree on. No DOM in this file. ----------
    Every message is a small object with its kind in k. A car travels as a list of whole numbers. */
-const WIRE = '8b14e6a0c3';   // made by build.mjs from the files that both sides run. If it differs, the page asks for a refresh.
+const WIRE = '5e20c7d94b';   // made by build.mjs from the files that both sides run. If it differs, the page asks for a refresh.
 const SEATS = 6, BEAT = 50, GRACE = 3000;   // cars in a race; ms between two news of a car; ms without a connection before the computer takes the wheel
 const ONLINE_MODES = ['race', 'elim'], SKIES = ['day', 'rain', 'night', 'wind'], SHOUTS = [['Γεια!', 'Hi!'], ['Πάμε!', 'Let’s go!'], ['Μπράβο!', 'Well done!'], ['Ουπς!', 'Oops!'], ['Σε έφτασα!', 'Got you!'], ['Ρεβάνς;', 'Rematch?']];
 const FAIR_POWER = 230;    // everybody has this much when the room plays with equal cars
@@ -2472,5 +2474,5 @@ function makeHub(opt) {
   };
 }
 
-export const VERSION = '4.4.0';
+export const VERSION = '4.6.0';
 export { makeHub, roadOf, netRoad, MARATHONS, TRACKS, BEAT, WIRE, BOARD, boardPlay };
