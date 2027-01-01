@@ -280,6 +280,7 @@ body.low #drift{top:min(60%,calc(100% - var(--hb,0px) - 56px))}body.low #say{top
 .keepbox{display:grid;gap:12px}.keepcard{display:grid;gap:3px;padding:12px 14px;border-radius:14px;background:rgba(20,48,74,.08);text-align:left}.keepcard small{opacity:.8}
 .laplist .dpts{font-style:normal;opacity:.75;margin-left:8px}.laplist li b{margin-left:auto}
 .outside{flex:none;height:auto;display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border-radius:14px;background:var(--sun);color:var(--ink);text-align:left}.outside svg{width:28px;height:28px;flex:none}.outside span{display:grid;gap:1px}.outside small{opacity:.85}
+.sorry{display:flex;align-items:center;justify-content:center;gap:8px;font-size:24px}.sorry svg{color:#d99a1c;width:36px;height:36px}
 
 </style>
 </head>
@@ -6127,7 +6128,7 @@ const fresh = () => ({
   name: '', face: 0, xp: 0, coins: 100, eyes: 5, car: 'maistros', pin: '', smoke: '', flame: '',
   cars: { maistros: newCar(1) }, stars: {}, tries: {}, chest: {}, boss: {}, best: {}, bestR: {}, wre: {}, help: 0,
   box: { kafasi: 0, paneri: 0, baoulo: 0, amforeas: 0 }, winN: 0, freeAt: 0, day: null, week: null, streak: { day: 0, n: 0 },
-  league: { t: 0, top: 0, road: 0, week: 0 }, prize: null, cups: {}, looks: [], stat: Object.assign({}, STAT0), medal: {}, bdrift: {}, tips: {}, seen: {}, quick: { track: 'limanaki', mode: 'race', level: 1, sky: 'day', rev: false }, netOpts: {},
+  league: { t: 0, top: 0, road: 0, week: 0 }, prize: null, cups: {}, looks: [], stat: Object.assign({}, STAT0), medal: {}, bdrift: {}, sorry: {}, tips: {}, seen: {}, quick: { track: 'limanaki', mode: 'race', level: 1, sky: 'day', rev: false }, netOpts: {},
   mar: { n: 0, best: 0, place: 0, stars: 0, ease: 0, all: 0, split: [], eggs: [] }, mar2: { n: 0, best: 0, place: 0, stars: 0, ease: 0, all: 0, split: [], eggs: [] },   // the Marathon of the Island and that of Athens
 });
 
@@ -6154,7 +6155,7 @@ function repair(s) {
   }
   if (!s.cars.maistros) s.cars.maistros = newCar(1); if (!s.cars.maistros.tier) s.cars.maistros.tier = 1; if (!known(CARS, s.car) || !s.cars[s.car] || !s.cars[s.car].tier) s.car = 'maistros';
   s.pin = known(CARS, s.pin); s.smoke = known(SMOKES, s.smoke); s.flame = known(FIRES, s.flame); s.looks = s.looks.filter((k) => typeof k === 'string');
-  for (const [k, top] of [['stars', 7], ['chest', 7], ['boss', 1], ['wre', 3], ['medal', 3], ['cups', 6], ['tries', 99], ['box', 9999], ['best'], ['bestR'], ['bdrift'], ['stat'], ['league'], ['streak']]) numbers(s[k], top);
+  for (const [k, top] of [['stars', 7], ['chest', 7], ['boss', 1], ['wre', 3], ['medal', 3], ['cups', 6], ['tries', 99], ['box', 9999], ['best'], ['bestR'], ['bdrift'], ['sorry', 1], ['stat'], ['league'], ['streak']]) numbers(s[k], top);
   for (const o of [s.best, s.bestR, s.cups]) for (const k in o) if (!o[k]) delete o[k];
   for (const C of Object.values(COURSES)) { const m = Object.assign({}, d[C.save], s[C.save]); for (const [k, top] of [['n', 1e6], ['place', 6], ['stars', 7], ['ease', 6], ['all', 1]]) m[k] = whole(m[k], 0, top); m.best = typeof m.best === 'number' && m.best > 0 && isFinite(m.best) ? m.best : 0; m.split = Array.isArray(m.split) && m.split.every((t) => typeof t === 'number' && t > 0 && isFinite(t)) ? m.split.slice(0, C.legs.length - 1) : []; m.eggs = Array.isArray(m.eggs) ? Object.keys(C.eggs).filter((e) => m.eggs.includes(e)) : []; s[C.save] = m; }
   s.stat = Object.assign({}, STAT0, s.stat); s.box = Object.assign({}, d.box, s.box); s.streak = Object.assign({}, d.streak, s.streak); s.streak.n = whole(s.streak.n, 0, STREAK.length); s.league = Object.assign({}, d.league, s.league); s.league.road = whole(s.league.road, 0, ROAD.length); s.league.t = Math.floor(s.league.t); s.league.top = Math.max(s.league.t, Math.floor(s.league.top));
@@ -11072,6 +11073,7 @@ function trialSetup(id, board) {
 /* ---- the Leaderboards of the Claude Club ----
    Inside the Club its page keeps one board for each track (club-save): window.clubBoard = {mine, want, lap(run), on(news), off()}. want: the track somebody asked for on the Club's page, {track, rev}. mine: {track or track-: {steps, place}}, a lap in steps of 1/120.
    guests: true when the Club takes the laps of people without an account too, on the board as guests; the game then says that the time counts and that only the name needs an account.
+   lost: [2] names the earlier boards (BOARD.v) on which this member had a time that a new version took away: the game says so once and gives what SORRY in keep.js holds for it.
    ghost(track, rev, who): asks for the run behind a time, who: 'top' or 'mine'. A Club that does not have it yet leaves it out, and the game then offers no Top Player.
    The event clubboard on the window brings the answer to a lap ({k: 'place'}), says when a track was asked for ({k: 'want'}), and brings a run ({k: 'ghost', key, who, run: {v, steps, n, hands, name} or null}). Outside the Club there is none of it. How a run is written down and checked: boardRun, above the cars. */
 let boardWay = 'best';   // whose ghost: best (the own one), top, no
@@ -11286,7 +11288,7 @@ function aboutSave(s) {
 function joinSaves(a, b) {
   const o = JSON.parse(JSON.stringify(a)), num1 = (x) => (typeof x === 'number' && isFinite(x) ? x : 0), each = (k, f) => { o[k] = o[k] || {}; for (const n in b[k] || {}) o[k][n] = f(o[k][n], b[k][n]); };
   const most = (x, y) => Math.max(num1(x), num1(y)), least = (x, y) => (num1(x) && num1(y) ? Math.min(x, y) : num1(x) || num1(y)), both = (x, y) => num1(x) | num1(y);
-  for (const k of ['xp', 'coins', 'eyes']) o[k] = most(a[k], b[k]); for (const k of ['stars', 'chest', 'boss']) each(k, both); for (const k of ['wre', 'medal', 'box', 'stat', 'bdrift']) each(k, most); for (const k of ['best', 'bestR', 'cups']) each(k, least);
+  for (const k of ['xp', 'coins', 'eyes']) o[k] = most(a[k], b[k]); for (const k of ['stars', 'chest', 'boss']) each(k, both); for (const k of ['wre', 'medal', 'box', 'stat', 'bdrift', 'sorry']) each(k, most); for (const k of ['best', 'bestR', 'cups']) each(k, least);
   each('cars', (x, y) => (!x ? y : { ...x, tier: most(x.tier, y.tier), cards: most(x.cards, y.cards), parts: PARTS.map((p, i) => most(x.parts && x.parts[i], y.parts && y.parts[i])) }));
   for (const k of ['seen', 'tips']) o[k] = Object.assign({}, b[k], o[k]); o.looks = [...new Set([...(a.looks || []), ...(b.looks || [])])]; for (const k in o.stars) if (o.stars[k]) delete (o.tries || {})[k];
   for (const C of Object.values(COURSES)) { const x = a[C.save] || {}, y = b[C.save] || {}, best = least(x.best, y.best); o[C.save] = { ...x, n: most(x.n, y.n), stars: both(x.stars, y.stars), all: both(x.all, y.all), place: least(x.place, y.place), best, split: best && best === y.best && best !== x.best ? y.split : x.split, eggs: [...new Set([...(x.eggs || []), ...(y.eggs || [])])] }; }
@@ -11321,6 +11323,16 @@ function offerClub() {
   if (!outside() || !howFar(save).played || sheets.length || live.mode !== 'menu') return; try { if (sessionStorage.getItem(KEY + '-outside')) return; sessionStorage.setItem(KEY + '-outside', '1'); } catch (e) { return; }
   const s = sheet(h('div.keepbox', h('h2', _('Παίζεις έξω από το Club', 'You are outside the Club')), h('p', _('Σε αυτή τη διεύθυνση το παιχνίδι δεν ξέρει ποιος είσαι. Ό,τι κερδίζεις μένει μόνο σε αυτόν τον browser. Άνοιξέ το από τη σελίδα του Claude Club, συνδεδεμένος, για να αποθηκεύεται στον λογαριασμό σου.', 'At this address the game does not know who you are. What you win stays in this browser only. Open it from the Claude Club page, signed in, and it is kept with your account.')), keepCard(_('Πρόοδος σε αυτόν τον browser', 'Progress in this browser'), save),
     h('div.row', btn(_('Άνοιξέ το στο Club', 'Open it at the Club'), toClub, 'big'), btn(_('Συνέχισε εδώ', 'Stay here'), () => closeSheet(s), 'quiet'))));
+}
+/* ---- when a new version took something from the players ----
+   A change of the driving empties the Leaderboards. Only the Club knows who stood on them (clubBoard.lost, the numbers of those boards); the game says why, and gives the present once. save.sorry goes with the account, so a second device does not give it again. */
+const SORRY = { 2: { coins: 300 } };   // 2: the board that ended with 4.6.0 (asked by Τάσο, 1 January 2027)
+const sorryFor = () => { const C = window.clubBoard, L = C && Array.isArray(C.lost) ? C.lost : []; return L.find((v) => Object.prototype.hasOwnProperty.call(SORRY, v) && !save.sorry[v]); };
+function offerSorry() {
+  if (live.mode !== 'menu' || sheets.length || NET.state !== 'off' || !(window.clubMember && window.clubMember.in)) return; const v = sorryFor(); if (v == null) return; const P = SORRY[v];
+  const take = () => { if (save.sorry[v]) return; save.sorry[v] = 1; give(P); store(); Sound.good(3); paint(); toast(_(`+${P.coins} κέρματα`, `+${P.coins} coins`)); };
+  const s = sheet(h('div.center', h('h2', _('Συγγνώμη για τον χρόνο σου', 'Sorry about your time')), h('p', _('Με την έκδοση 4.6.0 άλλαξε η οδήγηση και μπήκε βοήθεια στο τιμόνι. Οι παλιοί χρόνοι δεν συγκρίνονται με τους νέους, γι’ αυτό οι πίνακες των Leaderboards ξεκίνησαν από την αρχή και χάθηκε και ο δικός σου χρόνος.', 'Version 4.6.0 changed the driving and brought help with the steering. Old times cannot be compared with new ones, so the Leaderboards began again and yours was lost too.')),
+    h('p', _('Ευχαριστούμε που έτρεξες από τις πρώτες εκδόσεις. Αυτά είναι για σένα:', 'Thank you for racing since the first versions. This is for you:')), h('p.sorry', svg('coin'), h('b', num(P.coins)), ' ', _('κέρματα', 'coins')), btn(_('Τα παίρνω', 'Take them'), () => { closeSheet(s); take(); }, 'big')));
 }
 
 /* ---------- online: what the player sees of a race with others: the way in, the room, the race itself, the results. The talk with the server is in net.js ----------
@@ -12630,7 +12642,7 @@ const Tour = {
 };
 
 /* ---------- main: the flow of a race, input, what is shown while driving ---------- */
-const VERSION = '4.6.0';
+const VERSION = '4.6.1';
 /* touch: the buttons for the thumbs are on the screen. The device decides, until the player says what they drive with (save.hands). Everything else keeps working whatever was chosen */
 const touchy = matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches), canTouch = touchy || navigator.maxTouchPoints > 0; let touch = touchy;
 function handsOn() { touch = save.hands === 'touch' ? canTouch : save.hands === 'keys' ? false : touchy; document.body.classList.toggle('touch', touch); }
@@ -12675,7 +12687,7 @@ function demo() {
 }
 function showMenu(tab) {
   const s = live.mode; live.mode = 'menu'; boardOff(); closeAll(); $('app').hidden = false; $('hud').hidden = $('pad').hidden = $('netbar').hidden = true; $('count').textContent = ''; $('say').className = ''; $('coach').hidden = true; document.body.classList.remove('racing', 'low'); marathonClear();
-  learnPace(); if (s !== 'menu' || !live.R || !world) demo(); if (tab) ui.tab = tab; if (ui.tab === 'career') ui.r = -1; paint(); Music.play('menu'); checkVersion(); boardWant();
+  learnPace(); if (s !== 'menu' || !live.R || !world) demo(); if (tab) ui.tab = tab; if (ui.tab === 'career') ui.r = -1; paint(); Music.play('menu'); checkVersion(); boardWant(); setTimeout(offerSorry, 1200);
 }
 
 /* version.json lies next to the page. If it names another version, this tab is showing an old copy. */
@@ -12943,7 +12955,7 @@ window.addEventListener('storage', (e) => { if (e.key !== KEY || !e.newValue) re
 const home = () => { applySettings(); showMenu('home'); };
 /* Claude Club: when the 3D picture is what fails, the simple one takes over and the progress stays as it is */
 try { try { home(); } catch (e) { if (!view.three) throw e; console.error(e); no3D = 2; home(); } } catch (e) { try { localStorage.setItem(KEY + '-aside', JSON.stringify(save)); } catch (x) { /* no storage */ } console.error(e); save = fresh(); home(); }
-if (save.old) welcomeBack(); netBoot(); offerClub(); setTimeout(offerLeft, outside() ? 900 : 4000); window.addEventListener('clubmember', () => setTimeout(offerLeft, 1500)); requestAnimationFrame(loop);
+if (save.old) welcomeBack(); netBoot(); offerClub(); setTimeout(offerLeft, outside() ? 900 : 4000); window.addEventListener('clubmember', () => { setTimeout(offerLeft, 1500); setTimeout(offerSorry, 2500); }); requestAnimationFrame(loop);
 $('fin').onclick = () => { if (live.mode === 'race' || live.mode === 'count') endTrial(); };
 
 </script>
